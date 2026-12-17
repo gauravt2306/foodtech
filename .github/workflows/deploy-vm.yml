@@ -81,5 +81,5 @@ jobs:
         run: |
           gcloud compute ssh ${{ env.VM_NAME }} \
             --zone=${{ env.VM_ZONE }} \
-            --command="set -e; for i in $(seq 1 30); do if curl --fail --silent --show-error http://127.0.0.1:8080/health >/tmp/foodtech-health.json; then break; fi; sleep 2; done; sudo systemctl is-active --quiet foodtech-api.service; curl --fail --silent --show-error http://127.0.0.1:8080/health >/tmp/foodtech-health.json; cat /tmp/foodtech-health.json" \
+            --command='set -e; i=0; until curl --fail --silent --show-error http://127.0.0.1:8080/health >/tmp/foodtech-health.json; do i=$((i + 1)); if [ "$i" -ge 30 ]; then sudo systemctl status --no-pager foodtech-api.service || true; sudo journalctl -u foodtech-api.service --no-pager -n 50 || true; exit 1; fi; sleep 2; done; sudo systemctl is-active --quiet foodtech-api.service; cat /tmp/foodtech-health.json' \
             --quiet
