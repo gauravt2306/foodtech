@@ -61,40 +61,13 @@ jobs:
             --quiet
 
       - name: Install service configuration
-        env:
-          VM_POSTGRESQL_CONNECTION_STRING: ${{ secrets.VM_POSTGRESQL_CONNECTION_STRING }}
-          VM_JWT_SECRET: ${{ secrets.VM_JWT_SECRET }}
-          VM_QR_SECRET_KEY: ${{ secrets.VM_QR_SECRET_KEY }}
         run: |
-          if [[ -z "$VM_POSTGRESQL_CONNECTION_STRING" ]]; then
-            echo "::error::Repository secret VM_POSTGRESQL_CONNECTION_STRING is not configured"
-            exit 1
-          fi
-          if [[ -z "$VM_JWT_SECRET" ]]; then
-            echo "::error::Repository secret VM_JWT_SECRET is not configured"
-            exit 1
-          fi
-
-          cat > "$RUNNER_TEMP/foodtech-api.env" <<'EOF'
-          ASPNETCORE_ENVIRONMENT=Production
-          ASPNETCORE_URLS=http://0.0.0.0:8080
-          EOF
-          printf 'PostgreSql__ConnectionString=%s\n' "$VM_POSTGRESQL_CONNECTION_STRING" >> "$RUNNER_TEMP/foodtech-api.env"
-          printf 'Jwt__Secret=%s\n' "$VM_JWT_SECRET" >> "$RUNNER_TEMP/foodtech-api.env"
-          printf 'Jwt__Issuer=foodtech-api\n' >> "$RUNNER_TEMP/foodtech-api.env"
-          printf 'Jwt__Audience=foodtech-app\n' >> "$RUNNER_TEMP/foodtech-api.env"
-          printf 'Jwt__AccessTokenExpiryMinutes=60\n' >> "$RUNNER_TEMP/foodtech-api.env"
-          if [[ -n "$VM_QR_SECRET_KEY" ]]; then
-            printf 'QR__SecretKey=%s\n' "$VM_QR_SECRET_KEY" >> "$RUNNER_TEMP/foodtech-api.env"
-          fi
-
-          chmod 600 "$RUNNER_TEMP/foodtech-api.env"
-          gcloud compute scp "$RUNNER_TEMP/foodtech-api.env" ${{ env.VM_NAME }}:/tmp/foodtech-api.env \
+          gcloud compute scp ./scripts/setup-foodtech-vm.sh ${{ env.VM_NAME }}:/tmp/setup-foodtech-vm.sh \
             --zone=${{ env.VM_ZONE }} \
             --quiet
           gcloud compute ssh ${{ env.VM_NAME }} \
             --zone=${{ env.VM_ZONE }} \
-            --command="sudo install -m 600 -o root -g root /tmp/foodtech-api.env /etc/foodtech-api.env && rm -f /tmp/foodtech-api.env" \
+            --command="chmod +x /tmp/setup-foodtech-vm.sh && sudo /tmp/setup-foodtech-vm.sh && rm -f /tmp/setup-foodtech-vm.sh" \
             --quiet
 
       - name: Restart service on VM
