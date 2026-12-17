@@ -7,7 +7,7 @@ set -e
 
 APP_NAME="foodtech-api"
 # Render PostgreSQL connection string (already exists)
-RENDER_PG="postgresql://foodtech_7rat_user:4ZRyeEcTkCABnVXw91kL3r5LwUfbEnMs@dpg-dbsjd8lg1s2s73fc72d0-a.oregon-postgres.render.com/foodtech_7rat"
+RENDER_PG="${RENDER_POSTGRESQL_URL:?Set RENDER_POSTGRESQL_URL}"
 
 echo "🚀 Deploying FoodTech API to Fly.io (using Render PostgreSQL)"
 

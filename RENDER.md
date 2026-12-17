@@ -123,8 +123,8 @@ services:
 | Key | Value |
 |-----|-------|
 | `ConnectionStrings__MongoDB` | `mongodb+srv://cluster0.abc123.mongodb.net/foodtech?authSource=%24external&authMechanism=MONGODB-X509&retryWrites=true&w=majority` |
-| `JwtSettings__Secret` | `DEe7MzNbgCYlVXmmxFXeyWbiPV6I2a4H6gdylfVV6iiRRTaGlWyJeu1LlyMNOC2g` |
-| `QR__SecretKey` | `64B9u6hZTxFkNq8P2GduEDHsbDqiJ3mq` |
+| `JwtSettings__Secret` | Generate a new long random secret |
+| `QR__SecretKey` | Generate a new long random secret |
 
 ---
 
@@ -179,13 +179,13 @@ MongoDb__ClientCertificatePath=/etc/secrets/client.pem
 MongoDb__ClientCertificatePassword=
 
 # JWT Authentication
-JwtSettings__Secret=DEe7MzNbgCYlVXmmxFXeyWbiPV6I2a4H6gdylfVV6iiRRTaGlWyJeu1LlyMNOC2g
+JwtSettings__Secret=<long-random-secret>
 JwtSettings__Issuer=foodtech-api
 JwtSettings__Audience=foodtech-app
 JwtSettings__AccessTokenExpiryMinutes=60
 
 # QR Code Signing
-QR__SecretKey=64B9u6hZTxFkNq8P2GduEDHsbDqiJ3mq
+QR__SecretKey=<long-random-secret>
 ```
 
 ---
