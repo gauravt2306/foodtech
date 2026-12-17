@@ -2,7 +2,7 @@
 # E2E API Test Script for FoodTech Mobile App
 # Tests all critical user scenarios for employee, vendor, and superadmin roles
 
-API_BASE="https://foodtech-api.fly.dev/api/v1"
+API_BASE="https://34.71.197.103.sslip.io/api/v1"
 GREEN='\033[0;32m'
 RED='\033[0;31m'
 YELLOW='\033[1;33m'

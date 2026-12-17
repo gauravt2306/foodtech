@@ -10,6 +10,15 @@ else
   apt-get install -y -qq curl >/dev/null
 fi
 
+apt-get install -y -qq debian-keyring debian-archive-keyring apt-transport-https curl gnupg
+install -d -m 0755 /usr/share/keyrings
+curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' \
+  | gpg --dearmor --yes -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' \
+  | tee /etc/apt/sources.list.d/caddy-stable.list >/dev/null
+apt-get update -qq
+apt-get install -y -qq caddy
+
 systemctl enable --now postgresql
 
 ENV_FILE=/etc/foodtech-api.env
@@ -40,7 +49,7 @@ fi
 TEMP_ENV="$(mktemp)"
 cat > "$TEMP_ENV" <<EOF
 ASPNETCORE_ENVIRONMENT=Production
-ASPNETCORE_URLS=http://0.0.0.0:8080
+ASPNETCORE_URLS=http://127.0.0.1:8080
 PostgreSql__ConnectionString=Host=127.0.0.1;Port=5432;Database=foodtech;Username=foodtech;Password=$DB_PASSWORD;SSL Mode=Disable
 Jwt__Secret=$JWT_SECRET
 Jwt__Issuer=foodtech-api
@@ -50,3 +59,12 @@ QR__SecretKey=$QR_SECRET
 EOF
 install -m 600 -o root -g root "$TEMP_ENV" "$ENV_FILE"
 rm -f "$TEMP_ENV"
+
+cat > /etc/caddy/Caddyfile <<'EOF'
+34.71.197.103.sslip.io {
+    reverse_proxy 127.0.0.1:8080
+}
+EOF
+caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+systemctl enable --now caddy
+systemctl reload caddy

@@ -48,7 +48,7 @@ const normalizeResponse = (response: AxiosResponse): AxiosResponse => {
 
 const API_BASE_URL = __DEV__
   ? 'http://localhost:5083/api/v1'  // Android emulator localhost via adb reverse
-  : 'https://foodtech-api.fly.dev/api/v1';
+  : 'https://34.71.197.103.sslip.io/api/v1';
 
 export const api: AxiosInstance = axios.create({
   baseURL: API_BASE_URL,
