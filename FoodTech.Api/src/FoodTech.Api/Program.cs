@@ -13,6 +13,7 @@ using FoodTech.Infrastructure;
 using FoodTech.Infrastructure.Auth;
 using FoodTech.Infrastructure.Data;
 using FoodTech.Api.Middleware;
+using FoodTech.Api.Controllers;
 using FoodTech.Api.Validators;
 using FluentValidation;
 using Mapster;
@@ -161,6 +162,7 @@ builder.Host.UseSerilog();
 
 // Add services to the container
 builder.Services.AddControllers()
+    .AddApplicationPart(typeof(AuthController).Assembly)
     .AddJsonOptions(options =>
     {
         options.JsonSerializerOptions.PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase;
