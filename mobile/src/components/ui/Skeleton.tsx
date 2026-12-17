@@ -1,8 +1,13 @@
-'use client';
-
+import React, { useEffect } from 'react';
 import { View, ViewStyle, StyleSheet } from 'react-native';
-import { useSharedValue, withTiming, withRepeat, Easing, useAnimatedStyle, interpolate } from 'react-native-reanimated';
-import Animated from 'react-native-reanimated';
+import Animated, {
+  useSharedValue,
+  withTiming,
+  withRepeat,
+  Easing,
+  useAnimatedStyle,
+  interpolate,
+} from 'react-native-reanimated';
 import { colors, radius } from '@/constants/colors';
 
 interface SkeletonProps {
@@ -14,14 +19,16 @@ interface SkeletonProps {
   variant?: 'rect' | 'circle' | 'text' | 'card';
 }
 
-export function Skeleton({ style, className, width = '100%', height, borderRadius, variant = 'rect' }: SkeletonProps) {
+export function Skeleton({ style, width = '100%', height, borderRadius, variant = 'rect' }: SkeletonProps) {
   const animation = useSharedValue(0);
 
-  animation.value = withRepeat(
-    withTiming(1, { duration: 1500, easing: Easing.inOut(Easing.ease) }),
-    -1,
-    true
-  );
+  useEffect(() => {
+    animation.value = withRepeat(
+      withTiming(1, { duration: 1200, easing: Easing.inOut(Easing.ease) }),
+      -1,
+      true
+    );
+  }, [animation]);
 
   const baseColor = colors.background.tertiary;
   const highlightColor = colors.background.secondary;
@@ -34,31 +41,23 @@ export function Skeleton({ style, className, width = '100%', height, borderRadiu
 
     switch (variant) {
       case 'circle':
-        return { ...base, borderRadius: 9999, aspectRatio: 1 };
+        return { ...base, borderRadius: 9999, aspectRatio: 1, height: height || 40 };
       case 'text':
-        return { ...base, borderRadius: radius.sm, height: height || 16 };
+        return { ...base, borderRadius: radius.xs, height: height || 14 };
       case 'card':
-        return { ...base, borderRadius: radius['2xl'], height: height || 200 };
+        return { ...base, borderRadius: radius.xl, height: height || 160 };
       default:
-        return { ...base, borderRadius: borderRadius ?? radius.md };
+        return { ...base, borderRadius: borderRadius ?? radius.md, height: height || 24 };
     }
   };
 
   const shimmerStyle = useAnimatedStyle(() => ({
-    ...StyleSheet.absoluteFill,
-    backgroundColor: highlightColor,
-    transform: [
-      { translateX: interpolate(animation.value, [0, 1], [-100, 100]) },
-      { skewX: '-15deg' },
-    ],
-    width: '50%',
+    opacity: interpolate(animation.value, [0, 1], [0.45, 0.95]),
   }));
 
   return (
-    <View style={[{ width, ...getStyle() }, style] as ViewStyle[]}>
-      <Animated.View style={[{ ...StyleSheet.absoluteFill, backgroundColor: baseColor }]}>
-        <Animated.View style={shimmerStyle} />
-      </Animated.View>
+    <View style={[{ width: width as any }, getStyle(), style] as ViewStyle[]}>
+      <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: highlightColor }, shimmerStyle]} />
     </View>
   );
 }

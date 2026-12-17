@@ -1,509 +1,308 @@
-'use client';
-
 import React from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, ScrollView, Alert } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Alert } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { useLocalSearchParams } from 'expo-router';
-import { vendorApi } from '@/services/vendor';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import { vendorApi, Order } from '@/services/vendor';
+import { AppHeader } from '@/components/ui/AppHeader';
 import { Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
-import { LoadingOverlay } from '@/components/ui/LoadingOverlay';
+import { StatusStepper } from '@/components/ui/StatusStepper';
+import { DietaryIndicator } from '@/components/ui/DietaryIndicator';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { Skeleton } from '@/components/ui/Skeleton';
 import { formatCurrency, formatDateTime } from '@/utils/formatters';
-import { getStatusConfig, getNextStatus, STATUS_FLOW, OrderStatus } from '@/constants/orderStatus';
-import { Ionicons } from '@expo/vector-icons';
-import { colors, spacing, radius, typography } from '@/constants/colors';
-
-interface OrderItem {
-  id: string;
-  name: string;
-  price: number;
-  quantity: number;
-  dietType: string;
-  menuItemId?: string;
-}
-
-interface Order {
-  id: string;
-  orderNumber: string;
-  status: 'pending' | 'confirmed' | 'preparing' | 'ready' | 'completed' | 'cancelled';
-  subtotal: number;
-  tax: number;
-  total: number;
-  paymentMethod: string;
-  paymentStatus: string;
-  paymentId?: string;
-  items: OrderItem[];
-  employeeId: string | {
-    id: string;
-    name: string;
-    phone?: string;
-  };
-  specialInstructions?: string;
-  createdAt: string;
-  updatedAt: string;
-}
+import { getStatusConfig, getNextStatus, getNextStatusLabel, OrderStatus } from '@/constants/orderStatus';
+import { colors, spacing, typography } from '@/constants/colors';
 
 export default function VendorOrderDetailScreen() {
-  const params = useLocalSearchParams<{ id?: string }>();
-  const orderId = params.id;
+  const router = useRouter();
+  const { id } = useLocalSearchParams<{ id?: string }>();
   const queryClient = useQueryClient();
 
-  const { data, isLoading, isError } = useQuery({
-    queryKey: ['vendor-order', orderId],
-    queryFn: () => vendorApi.getOrder(orderId!),
-    enabled: !!orderId,
+  const { data: order, isLoading, isError, refetch } = useQuery<Order>({
+    queryKey: ['vendor-order', id],
+    queryFn: () => vendorApi.getOrder(id!),
+    enabled: !!id,
   });
 
   const updateStatusMutation = useMutation({
-    mutationFn: (status: Order['status']) => vendorApi.updateOrderStatus(orderId!, status),
+    mutationFn: (status: Order['status']) => vendorApi.updateOrderStatus(id!, status),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['vendor-order', orderId] });
+      queryClient.invalidateQueries({ queryKey: ['vendor-order', id] });
       queryClient.invalidateQueries({ queryKey: ['vendor-orders'] });
     },
     onError: (error: any) => {
-      const message = error.response?.data?.error?.Message || error.response?.data?.errorInfo?.Message || 'Failed to update status';
+      const message =
+        error?.response?.data?.error?.Message ||
+        error?.response?.data?.errorInfo?.Message ||
+        'Failed to update status';
       Alert.alert('Error', message);
     },
   });
 
-  const handoffMutation = useMutation({
-    mutationFn: (qrToken: string) => vendorApi.handoffOrder(orderId!, qrToken),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['vendor-order', orderId] });
-      queryClient.invalidateQueries({ queryKey: ['vendor-orders'] });
-      Alert.alert('Success', 'Order handed off to customer!');
-    },
-    onError: (error: any) => {
-      const message = error.response?.data?.error?.Message || error.response?.data?.errorInfo?.Message || 'Invalid or expired QR code';
-      Alert.alert('Handoff Failed', message);
-    },
-  });
-
-  const order = data;
-
   if (isLoading) {
     return (
-      <View style={styles.loadingContainer}>
-        <Text style={styles.loadingText}>Loading order...</Text>
-      </View>
+      <SafeAreaView style={styles.container} edges={['top']}>
+        <AppHeader title="Order Details" showBack={true} />
+        <View style={styles.skeletonWrap}>
+          <Skeleton variant="card" height={120} />
+          <Skeleton variant="card" height={180} />
+        </View>
+      </SafeAreaView>
     );
   }
 
   if (isError || !order) {
     return (
-      <View style={styles.errorContainer}>
-        <Ionicons name="alert-circle" size={48} color={colors.error.DEFAULT} />
-        <Text style={styles.errorText}>Order not found</Text>
-      </View>
+      <SafeAreaView style={styles.container} edges={['top']}>
+        <AppHeader title="Order Details" showBack={true} />
+        <EmptyState
+          tone="error"
+          icon="alert-circle-outline"
+          title="Order not found"
+          subtitle="Could not load order details."
+          actionLabel="Retry"
+          onAction={() => refetch()}
+        />
+      </SafeAreaView>
     );
   }
 
-  const statusConfig = getStatusConfig(order.status);
-  const nextStatus = getNextStatus(order.status);
-  const canAdvance = !!nextStatus && order.status !== 'completed' && order.status !== 'cancelled';
-  const isReadyForHandoff = order.status === 'ready';
-
-  const handleAdvanceStatus = () => {
-    if (nextStatus) {
-      updateStatusMutation.mutate(nextStatus);
-    }
-  };
-
-  const handleHandoff = () => {
-    Alert.prompt(
-      'Scan Customer QR',
-      'Enter the QR token from customer\'s screen',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Confirm',
-          onPress: (qrToken) => {
-            if (qrToken?.trim()) {
-              handoffMutation.mutate(qrToken.trim());
-            }
-          },
-        },
-      ],
-      'plain-text',
-      '',
-      'QR Token'
-    );
-  };
+  const statusConfig = getStatusConfig(order.status as OrderStatus);
+  const nextStatus = getNextStatus(order.status as OrderStatus);
+  const nextLabel = getNextStatusLabel(order.status as OrderStatus);
+  const normalizedStatus = order.status?.toLowerCase();
+  const isReady = normalizedStatus === 'ready';
 
   return (
-    <ScrollView
-      contentContainerStyle={styles.container}
-      showsVerticalScrollIndicator={false}
-    >
-      <Card style={styles.headerCard} padding="lg">
-        <View style={styles.headerTop}>
-          <View>
-            <Text style={styles.orderNumber}>{order.orderNumber}</Text>
-            <Text style={styles.orderTime}>{formatDateTime(order.createdAt)}</Text>
-          </View>
-          <Badge variant={statusConfig.variant} size="lg">
-            {statusConfig.label}
-          </Badge>
-        </View>
+    <SafeAreaView style={styles.container} edges={['top']}>
+      <AppHeader title={order.orderNumber} subtitle="Kitchen Ticket" showBack={true} />
 
-        <View style={styles.customerInfo}>
-          <View style={styles.infoRow}>
-            <Text style={styles.infoLabel}>Customer</Text>
-            <Text style={styles.infoValue}>
-              {typeof order.employeeId === 'object' ? order.employeeId?.name : 'Unknown'}
-            </Text>
-          </View>
-          {typeof order.employeeId === 'object' && order.employeeId?.phone && (
-            <View style={styles.infoRow}>
-              <Text style={styles.infoLabel}>Phone</Text>
-              <Text style={styles.infoValue}>{order.employeeId.phone}</Text>
+      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+        <Card padding="md" elevation={1}>
+          <View style={styles.topRow}>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={styles.orderNum}>{order.orderNumber}</Text>
+              <Text style={styles.orderTime}>{formatDateTime(order.createdAt)}</Text>
             </View>
-          )}
-          <View style={styles.infoRow}>
-            <Text style={styles.infoLabel}>Payment</Text>
-            <Text style={styles.infoValue}>
-              {order.paymentMethod === 'Upi' ? 'UPI' : 'Cash'} • {order.paymentStatus === 'paid' ? 'Paid' : 'Pending'}
-            </Text>
+            <Badge variant={statusConfig.variant} size="md">
+              {statusConfig.label}
+            </Badge>
           </View>
-        </View>
-      </Card>
 
-      <Card style={styles.itemsCard} padding="lg">
-        <Text style={styles.sectionTitle}>Items</Text>
-        {order.items.map((item: OrderItem, index: number) => (
-          <View key={item.menuItemId || index} style={styles.itemRow}>
-            <View style={styles.itemLeft}>
-              <Text style={styles.itemQuantity}>{item.quantity}x</Text>
-              <View style={styles.itemDetails}>
+          <View style={styles.stepperWrap}>
+            <StatusStepper status={order.status as OrderStatus} />
+          </View>
+        </Card>
+
+        {order.specialInstructions ? (
+          <Card padding="md" elevation={1} style={styles.noteCard}>
+            <View style={styles.noteHeader}>
+              <Ionicons name="alert-circle-outline" size={18} color={colors.warning.dark} />
+              <Text style={styles.noteTitle}>Special Instructions</Text>
+            </View>
+            <Text style={styles.noteBody}>{order.specialInstructions}</Text>
+          </Card>
+        ) : null}
+
+        <Card padding="md" elevation={1}>
+          <Text style={styles.sectionTitle}>Items ({order.items?.length || 0})</Text>
+          <View style={styles.itemsList}>
+            {order.items?.map((item, idx) => (
+              <View key={`${item.menuItemId}-${idx}`} style={styles.itemRow}>
+                <DietaryIndicator dietType={item.dietType || 'veg'} showLabel={false} />
+                <Text style={styles.itemQty}>{item.quantity}×</Text>
                 <Text style={styles.itemName}>{item.name}</Text>
-                <Badge variant={item.dietType === 'veg' ? 'veg' : 'nonveg'} size="sm">
-                  {item.dietType === 'veg' ? 'VEG' : 'NON-VEG'}
-                </Badge>
+                <Text style={styles.itemPrice}>
+                  {formatCurrency(item.price * item.quantity)}
+                </Text>
               </View>
-            </View>
-            <Text style={styles.itemPrice}>{formatCurrency(item.price * item.quantity)}</Text>
+            ))}
           </View>
-        ))}
 
-        {order.specialInstructions && (
-          <View style={styles.instructions}>
-            <Text style={styles.instructionsLabel}>Special Instructions</Text>
-            <Text style={styles.instructionsText}>{order.specialInstructions}</Text>
-          </View>
-        )}
-      </Card>
+          <View style={styles.divider} />
 
-      <Card style={styles.pricingCard} padding="lg">
-        <Text style={styles.sectionTitle}>Pricing</Text>
-        <View style={styles.priceRow}>
-          <Text style={styles.priceLabel}>Subtotal</Text>
-          <Text style={styles.priceValue}>{formatCurrency(order.subtotal)}</Text>
-        </View>
-        <View style={styles.priceRow}>
-          <Text style={styles.priceLabel}>GST (5%)</Text>
-          <Text style={styles.priceValue}>{formatCurrency(order.tax)}</Text>
-        </View>
-        <View style={styles.divider} />
-        <View style={styles.priceRow}>
-          <Text style={[styles.priceLabel, styles.totalLabel]}>Total</Text>
-          <Text style={[styles.priceValue, styles.totalValue]}>{formatCurrency(order.total)}</Text>
-        </View>
-      </Card>
-
-      <Card style={styles.actionsCard} padding="lg">
-        <Text style={styles.sectionTitle}>Actions</Text>
-
-        {canAdvance && (
-          <Button
-            variant="primary"
-            size="lg"
-            fullWidth
-            loading={updateStatusMutation.isPending}
-            onPress={handleAdvanceStatus}
-            style={styles.actionBtn}
-          >
-            Mark as {STATUS_FLOW[order.status as OrderStatus]?.nextLabel || nextStatus}
-          </Button>
-        )}
-
-        {isReadyForHandoff && (
-          <Button
-            variant="outline"
-            size="lg"
-            fullWidth
-            loading={handoffMutation.isPending}
-            onPress={handleHandoff}
-            style={styles.actionBtn}
-          >
-            <View style={styles.buttonWithIcon}>
-              <Ionicons name="qr-code" size={20} color={colors.primary.DEFAULT} />
-              <Text style={styles.buttonText}>Scan Customer QR for Handoff</Text>
-            </View>
-          </Button>
-        )}
-
-        {order.status === 'completed' && (
-          <View style={styles.completed}>
-            <Ionicons name="checkmark-circle" size={48} color={colors.success.DEFAULT} />
-            <Text style={styles.completedText}>Order Completed</Text>
-            <Text style={styles.completedSubtext}>
-              Handed off to customer on {formatDateTime(order.updatedAt)}
+          <View style={styles.billRow}>
+            <Text style={styles.billLabel}>Payment</Text>
+            <Text style={styles.billVal}>
+              {order.paymentMethod} • {order.paymentStatus.toUpperCase()}
             </Text>
           </View>
-        )}
-
-        {order.status === 'cancelled' && (
-          <View style={styles.cancelled}>
-            <Ionicons name="close-circle" size={48} color={colors.error.DEFAULT} />
-            <Text style={styles.cancelledText}>Order Cancelled</Text>
+          <View style={styles.billRow}>
+            <Text style={styles.totalLabel}>Total</Text>
+            <Text style={styles.totalVal}>{formatCurrency(order.total)}</Text>
           </View>
-        )}
-      </Card>
-    </ScrollView>
+        </Card>
+
+        <View style={styles.actionsBlock}>
+          {isReady ? (
+            <Button
+              variant="primary"
+              size="lg"
+              fullWidth
+              leftIcon={<Ionicons name="qr-code-outline" size={18} color={colors.primary.foreground} />}
+              onPress={() => router.push(`/vendor/qr-scanner?orderId=${order.id}`)}
+            >
+              Scan Customer QR for Handoff
+            </Button>
+          ) : nextStatus ? (
+            <Button
+              variant="primary"
+              size="lg"
+              fullWidth
+              loading={updateStatusMutation.isPending}
+              onPress={() => updateStatusMutation.mutate(nextStatus)}
+            >
+              {nextLabel}
+            </Button>
+          ) : null}
+
+          {['pending', 'confirmed', 'preparing'].includes(normalizedStatus) && (
+            <Button
+              variant="danger"
+              size="md"
+              fullWidth
+              onPress={() =>
+                Alert.alert('Cancel Order', 'Cancel this order?', [
+                  { text: 'Keep Order', style: 'cancel' },
+                  {
+                    text: 'Cancel Order',
+                    style: 'destructive',
+                    onPress: () => updateStatusMutation.mutate('cancelled'),
+                  },
+                ])
+              }
+            >
+              Cancel Order
+            </Button>
+          )}
+        </View>
+      </ScrollView>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  loadingContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: colors.background.primary,
-  },
-  loadingText: {
-    fontFamily: typography.sans,
-    fontSize: 16,
-    color: colors.text.muted,
-  },
-  errorContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: colors.background.primary,
-    padding: spacing.xl,
-    gap: spacing.md,
-  },
-  errorText: {
-    fontFamily: typography.sansSemiBold,
-    fontSize: 18,
-    color: colors.error.DEFAULT,
-  },
   container: {
     flex: 1,
     backgroundColor: colors.background.primary,
-    padding: spacing.lg,
-    paddingBottom: 40,
-    gap: spacing.lg,
   },
-  headerCard: {
-    backgroundColor: colors.surface.DEFAULT,
-    borderWidth: 1,
-    borderColor: colors.border.default,
-    borderRadius: radius['2xl'],
-    shadowColor: colors.shadow.color,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: colors.shadow.opacity,
-    shadowRadius: colors.shadow.radius,
-    elevation: colors.shadow.elevation,
+  skeletonWrap: {
+    padding: spacing.md,
+    gap: spacing.md,
   },
-  headerTop: {
+  scrollContent: {
+    padding: spacing.md,
+    gap: spacing.md,
+    paddingBottom: spacing['2xl'],
+  },
+  topRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-start',
-    marginBottom: spacing.lg,
   },
-  orderNumber: {
+  orderNum: {
     fontFamily: typography.sansBold,
-    fontSize: 20,
+    fontSize: 18,
     color: colors.text.primary,
-    marginBottom: spacing.xs,
+    fontVariant: ['tabular-nums'],
   },
   orderTime: {
     fontFamily: typography.sans,
-    fontSize: 13,
-    color: colors.text.muted,
+    fontSize: 12,
+    color: colors.text.tertiary,
+    marginTop: 2,
   },
-  customerInfo: {
-    gap: spacing.sm,
+  stepperWrap: {
+    marginTop: spacing.md,
   },
-  infoRow: {
+  noteCard: {
+    backgroundColor: colors.warning.bg,
+    borderColor: colors.warning.border,
+    gap: 6,
+  },
+  noteHeader: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingVertical: spacing.xs,
+    alignItems: 'center',
+    gap: 6,
   },
-  infoLabel: {
+  noteTitle: {
+    fontFamily: typography.sansBold,
+    fontSize: 13,
+    color: colors.warning.dark,
+  },
+  noteBody: {
     fontFamily: typography.sans,
-    fontSize: 14,
-    color: colors.text.muted,
-  },
-  infoValue: {
-    fontFamily: typography.sansSemiBold,
-    fontSize: 14,
+    fontSize: 13,
     color: colors.text.primary,
-  },
-  itemsCard: {
-    backgroundColor: colors.surface.DEFAULT,
-    borderWidth: 1,
-    borderColor: colors.border.default,
-    borderRadius: radius['2xl'],
-    shadowColor: colors.shadow.color,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: colors.shadow.opacity,
-    shadowRadius: colors.shadow.radius,
-    elevation: colors.shadow.elevation,
   },
   sectionTitle: {
-    fontFamily: typography.sansSemiBold,
-    fontSize: 16,
+    fontFamily: typography.sansBold,
+    fontSize: 15,
     color: colors.text.primary,
-    marginBottom: spacing.lg,
+    marginBottom: spacing.sm + 2,
+  },
+  itemsList: {
+    gap: 10,
   },
   itemRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    paddingVertical: spacing.md,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border.default,
+    gap: 8,
   },
-  itemLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
-    flex: 1,
-  },
-  itemQuantity: {
-    fontFamily: typography.sansBold,
-    fontSize: 16,
-    color: colors.primary.DEFAULT,
-    minWidth: 28,
-  },
-  itemDetails: {
-    gap: spacing.xs,
+  itemQty: {
+    fontFamily: typography.sansSemiBold,
+    fontSize: 13,
+    color: colors.text.secondary,
+    minWidth: 24,
   },
   itemName: {
-    fontFamily: typography.sansSemiBold,
-    fontSize: 15,
-    color: colors.text.primary,
-  },
-  itemPrice: {
-    fontFamily: typography.sansBold,
-    fontSize: 15,
-    color: colors.text.primary,
-  },
-  instructions: {
-    marginTop: spacing.lg,
-    paddingTop: spacing.lg,
-    borderTopWidth: 1,
-    borderTopColor: colors.border.default,
-    backgroundColor: colors.primaryLight,
-    borderRadius: radius.lg,
-    padding: spacing.md,
-  },
-  instructionsLabel: {
+    flex: 1,
     fontFamily: typography.sansMedium,
-    fontSize: 12,
-    color: colors.text.muted,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-    marginBottom: spacing.xs,
-  },
-  instructionsText: {
-    fontFamily: typography.sans,
     fontSize: 14,
     color: colors.text.primary,
   },
-  pricingCard: {
-    backgroundColor: colors.surface.DEFAULT,
-    borderWidth: 1,
-    borderColor: colors.border.default,
-    borderRadius: radius['2xl'],
-    shadowColor: colors.shadow.color,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: colors.shadow.opacity,
-    shadowRadius: colors.shadow.radius,
-    elevation: colors.shadow.elevation,
-  },
-  priceRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingVertical: spacing.sm,
-  },
-  priceLabel: {
-    fontFamily: typography.sansMedium,
-    fontSize: 15,
-    color: colors.text.muted,
-  },
-  priceValue: {
+  itemPrice: {
     fontFamily: typography.sansSemiBold,
-    fontSize: 15,
+    fontSize: 14,
     color: colors.text.primary,
+    fontVariant: ['tabular-nums'],
   },
   divider: {
     height: 1,
     backgroundColor: colors.border.default,
-    marginVertical: spacing.md,
+    marginVertical: 12,
+  },
+  billRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginBottom: 6,
+  },
+  billLabel: {
+    fontFamily: typography.sans,
+    fontSize: 13,
+    color: colors.text.secondary,
+  },
+  billVal: {
+    fontFamily: typography.sansMedium,
+    fontSize: 13,
+    color: colors.text.primary,
   },
   totalLabel: {
     fontFamily: typography.sansBold,
-    fontSize: 18,
+    fontSize: 15,
     color: colors.text.primary,
   },
-  totalValue: {
+  totalVal: {
     fontFamily: typography.sansBold,
-    fontSize: 18,
+    fontSize: 17,
     color: colors.primary.DEFAULT,
+    fontVariant: ['tabular-nums'],
   },
-  actionsCard: {
-    backgroundColor: colors.surface.DEFAULT,
-    borderWidth: 1,
-    borderColor: colors.border.default,
-    borderRadius: radius['2xl'],
-    shadowColor: colors.shadow.color,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: colors.shadow.opacity,
-    shadowRadius: colors.shadow.radius,
-    elevation: colors.shadow.elevation,
-  },
-  actionBtn: {
-    marginBottom: spacing.md,
-  },
-  buttonWithIcon: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
+  actionsBlock: {
     gap: spacing.sm,
-  },
-  buttonText: {
-    fontFamily: typography.sansSemiBold,
-    fontSize: 16,
-    color: colors.primary.DEFAULT,
-  },
-  completed: {
-    alignItems: 'center',
-    paddingVertical: spacing.xl,
-    gap: spacing.md,
-  },
-  completedText: {
-    fontFamily: typography.sansBold,
-    fontSize: 18,
-    color: colors.success.DEFAULT,
-  },
-  completedSubtext: {
-    fontFamily: typography.sans,
-    fontSize: 13,
-    color: colors.text.muted,
-    textAlign: 'center',
-  },
-  cancelled: {
-    alignItems: 'center',
-    paddingVertical: spacing.xl,
-    gap: spacing.md,
-  },
-  cancelledText: {
-    fontFamily: typography.sansBold,
-    fontSize: 18,
-    color: colors.error.DEFAULT,
   },
 });

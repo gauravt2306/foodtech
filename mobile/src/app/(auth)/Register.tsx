@@ -1,17 +1,24 @@
-'use client';
-
-import { View, Text, TouchableOpacity, KeyboardAvoidingView, Platform, ScrollView, StyleSheet } from 'react-native';
-import { useForm } from 'react-hook-form';
-import { Link, useRouter } from 'expo-router';
 import React from 'react';
+import {
+  View,
+  Text,
+  TouchableOpacity,
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StyleSheet,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useForm, Controller } from 'react-hook-form';
+import { Link } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
 import { useAuthStore } from '@/store/authStore';
-import { authApi } from '@/services/auth';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Card } from '@/components/ui/Card';
 import { LoadingOverlay } from '@/components/ui/LoadingOverlay';
 import { colors, spacing, radius, typography } from '@/constants/colors';
-import { validateEmail, validatePassword } from '@/utils/validation';
+import { validatePassword } from '@/utils/validation';
 
 interface RegisterForm {
   name: string;
@@ -19,27 +26,29 @@ interface RegisterForm {
   phone: string;
   password: string;
   confirmPassword: string;
-  role: 'employee' | 'vendor';
 }
 
 export default function RegisterScreen() {
-  const router = useRouter();
   const { register: registerUser, isLoading } = useAuthStore();
   const [error, setError] = React.useState<string | null>(null);
   const [selectedRole, setSelectedRole] = React.useState<'employee' | 'vendor'>('employee');
 
   const {
-    register,
+    control,
     handleSubmit,
-    watch,
+    getValues,
     formState: { errors },
     setError: setFieldError,
     clearErrors,
   } = useForm<RegisterForm>({
-    defaultValues: { role: 'employee' },
+    defaultValues: {
+      name: '',
+      email: '',
+      phone: '',
+      password: '',
+      confirmPassword: '',
+    },
   });
-
-  const password = watch('password');
 
   const onSubmit = async (data: RegisterForm) => {
     setError(null);
@@ -51,232 +60,287 @@ export default function RegisterScreen() {
     }
 
     try {
-      await registerUser(data.email, data.password, data.role, data.name);
-      // RootNavigator will handle role-based redirect
+      await registerUser(data.email.trim(), data.password, selectedRole, data.name.trim());
     } catch (err: any) {
-      const message = err.response?.data?.error?.Message || err.response?.data?.errorInfo?.Message || 'Registration failed. Please try again.';
+      const message =
+        err?.response?.data?.error?.Message ||
+        err?.response?.data?.errorInfo?.Message ||
+        err?.message ||
+        'Registration failed. Please try again.';
       setError(message);
     }
   };
 
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      style={styles.container}
-    >
-      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-        <View style={styles.header}>
-          <View style={styles.logoContainer}>
-            <Text style={styles.logo}>🍛</Text>
-          </View>
-          <Text style={styles.title}>FoodTech</Text>
-          <Text style={styles.subtitle}>Create your account</Text>
-        </View>
-
-        <Card style={styles.formCard} padding="lg">
-          <Text style={styles.formTitle}>Sign Up</Text>
-
-          <View style={styles.roleSelector}>
-            <TouchableOpacity
-              style={[
-                styles.roleOption,
-                selectedRole === 'employee' && styles.roleOptionSelected,
-              ]}
-              onPress={() => setSelectedRole('employee')}
-            >
-              <Text style={[
-                styles.roleOptionText,
-                selectedRole === 'employee' && styles.roleOptionTextSelected,
-              ]}>
-                👤 Employee
-              </Text>
-              <Text style={styles.roleOptionDesc}>Order food from cafeteria</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[
-                styles.roleOption,
-                selectedRole === 'vendor' && styles.roleOptionSelected,
-              ]}
-              onPress={() => setSelectedRole('vendor')}
-            >
-              <Text style={[
-                styles.roleOptionText,
-                selectedRole === 'vendor' && styles.roleOptionTextSelected,
-              ]}>
-                🏪 Vendor
-              </Text>
-              <Text style={styles.roleOptionDesc}>Manage cafeteria menu</Text>
-            </TouchableOpacity>
+    <SafeAreaView style={styles.safeArea}>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={styles.container}
+      >
+        <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+          <View style={styles.header}>
+            <View style={styles.logoContainer}>
+              <Ionicons name="restaurant" size={28} color={colors.primary.foreground} />
+            </View>
+            <Text style={styles.title}>Create Account</Text>
+            <Text style={styles.subtitle}>Join your workplace dining network</Text>
           </View>
 
-          <View>
-            <Input
-              {...register('name', {
-                required: 'Name is required',
-                minLength: { value: 2, message: 'Name must be at least 2 characters' },
-                maxLength: { value: 100, message: 'Name too long' },
-              })}
-              label="Full Name"
-              placeholder="Enter your full name"
-              autoCapitalize="words"
-              error={errors.name?.message}
-            />
+          <Card style={styles.formCard} padding="lg" elevation={2}>
+            <Text style={styles.sectionLabel}>ACCOUNT TYPE</Text>
+            <View style={styles.roleSelector}>
+              <TouchableOpacity
+                style={[styles.roleOption, selectedRole === 'employee' && styles.roleOptionSelected]}
+                onPress={() => setSelectedRole('employee')}
+                activeOpacity={0.8}
+              >
+                <Ionicons
+                  name="person-outline"
+                  size={20}
+                  color={selectedRole === 'employee' ? colors.primary.DEFAULT : colors.text.secondary}
+                />
+                <Text
+                  style={[
+                    styles.roleOptionText,
+                    selectedRole === 'employee' && styles.roleOptionTextSelected,
+                  ]}
+                >
+                  Employee
+                </Text>
+                <Text style={styles.roleOptionDesc}>Order campus meals</Text>
+              </TouchableOpacity>
 
-            <Input
-              {...register('email', {
-                required: 'Email is required',
-                pattern: {
-                  value: /^[^\s@]+@[^\s@]+\.[^\s@]+$/,
-                  message: 'Invalid email format',
-                },
-              })}
-              label="Email"
-              placeholder="Enter your email"
-              keyboardType="email-address"
-              autoCapitalize="none"
-              error={errors.email?.message}
-            />
+              <TouchableOpacity
+                style={[styles.roleOption, selectedRole === 'vendor' && styles.roleOptionSelected]}
+                onPress={() => setSelectedRole('vendor')}
+                activeOpacity={0.8}
+              >
+                <Ionicons
+                  name="storefront-outline"
+                  size={20}
+                  color={selectedRole === 'vendor' ? colors.primary.DEFAULT : colors.text.secondary}
+                />
+                <Text
+                  style={[
+                    styles.roleOptionText,
+                    selectedRole === 'vendor' && styles.roleOptionTextSelected,
+                  ]}
+                >
+                  Cafeteria Vendor
+                </Text>
+                <Text style={styles.roleOptionDesc}>Manage kitchen & menu</Text>
+              </TouchableOpacity>
+            </View>
 
-            <Input
-              {...register('phone', {
-                pattern: {
-                  value: /^\+?[1-9]\d{9,14}$/,
-                  message: 'Invalid phone number',
-                },
-              })}
-              label="Phone (Optional)"
-              placeholder="+91 98765 43210"
-              keyboardType="phone-pad"
-              error={errors.phone?.message}
-            />
+            <View style={styles.formFields}>
+              <Controller
+                control={control}
+                name="name"
+                rules={{
+                  required: 'Full name is required',
+                  minLength: { value: 2, message: 'Name must be at least 2 characters' },
+                }}
+                render={({ field: { onChange, onBlur, value } }) => (
+                  <Input
+                    label="Full Name"
+                    placeholder="Alex Morgan"
+                    autoCapitalize="words"
+                    value={value}
+                    onChangeText={onChange}
+                    onBlur={onBlur}
+                    error={errors.name?.message}
+                  />
+                )}
+              />
 
-            <Input
-              {...register('password', {
-                required: 'Password is required',
-                minLength: { value: 8, message: 'Password must be at least 8 characters' },
-                validate: (value) => {
-                  const { valid, errors: pwdErrors } = validatePassword(value);
-                  return valid || pwdErrors.join(', ');
-                },
-              })}
-              label="Password"
-              placeholder="Create a strong password"
-              secureTextEntry
-              error={errors.password?.message}
-            />
+              <Controller
+                control={control}
+                name="email"
+                rules={{
+                  required: 'Work email is required',
+                  pattern: {
+                    value: /^[^\s@]+@[^\s@]+\.[^\s@]+$/,
+                    message: 'Enter a valid email address',
+                  },
+                }}
+                render={({ field: { onChange, onBlur, value } }) => (
+                  <Input
+                    label="Work Email"
+                    placeholder="alex@company.com"
+                    keyboardType="email-address"
+                    autoCapitalize="none"
+                    value={value}
+                    onChangeText={onChange}
+                    onBlur={onBlur}
+                    error={errors.email?.message}
+                  />
+                )}
+              />
 
-            <Input
-              {...register('confirmPassword', {
-                required: 'Please confirm your password',
-                validate: (value) => value === password || 'Passwords do not match',
-              })}
-              label="Confirm Password"
-              placeholder="Confirm your password"
-              secureTextEntry
-              error={errors.confirmPassword?.message}
-            />
+              <Controller
+                control={control}
+                name="phone"
+                rules={{
+                  pattern: {
+                    value: /^\+?[1-9]\d{9,14}$/,
+                    message: 'Enter a valid phone number',
+                  },
+                }}
+                render={({ field: { onChange, onBlur, value } }) => (
+                  <Input
+                    label="Phone (Optional)"
+                    placeholder="+91 98765 43210"
+                    keyboardType="phone-pad"
+                    value={value}
+                    onChangeText={onChange}
+                    onBlur={onBlur}
+                    error={errors.phone?.message}
+                  />
+                )}
+              />
 
-            {error && (
-              <View style={styles.errorContainer}>
-                <Text style={styles.errorText}>{error}</Text>
-              </View>
-            )}
+              <Controller
+                control={control}
+                name="password"
+                rules={{
+                  required: 'Password is required',
+                  minLength: { value: 8, message: 'Password must be at least 8 characters' },
+                  validate: (value) => {
+                    const { valid, errors: pwdErrors } = validatePassword(value);
+                    return valid || pwdErrors.join(', ');
+                  },
+                }}
+                render={({ field: { onChange, onBlur, value } }) => (
+                  <Input
+                    label="Password"
+                    placeholder="Minimum 8 characters"
+                    secureTextEntry
+                    value={value}
+                    onChangeText={onChange}
+                    onBlur={onBlur}
+                    error={errors.password?.message}
+                  />
+                )}
+              />
 
-            <Button
-              variant="primary"
-              size="lg"
-              fullWidth
-              loading={isLoading}
-              className="mt-4"
-              onPress={handleSubmit(onSubmit) as any}
-            >
-              Create Account
-            </Button>
+              <Controller
+                control={control}
+                name="confirmPassword"
+                rules={{
+                  required: 'Please confirm your password',
+                  validate: (value) => value === getValues('password') || 'Passwords do not match',
+                }}
+                render={({ field: { onChange, onBlur, value } }) => (
+                  <Input
+                    label="Confirm Password"
+                    placeholder="Re-enter password"
+                    secureTextEntry
+                    value={value}
+                    onChangeText={onChange}
+                    onBlur={onBlur}
+                    error={errors.confirmPassword?.message}
+                  />
+                )}
+              />
+
+              {error && (
+                <View style={styles.errorContainer}>
+                  <Ionicons name="alert-circle-outline" size={16} color={colors.error.DEFAULT} />
+                  <Text style={styles.errorText}>{error}</Text>
+                </View>
+              )}
+
+              <Button
+                variant="primary"
+                size="lg"
+                fullWidth
+                loading={isLoading}
+                onPress={() => handleSubmit(onSubmit)()}
+                style={styles.submitBtn}
+              >
+                Create Account
+              </Button>
+            </View>
+          </Card>
+
+          <View style={styles.footer}>
+            <Text style={styles.footerText}>Already have an account? </Text>
+            <Link href="/(auth)/Login" style={styles.linkText}>
+              Sign In
+            </Link>
           </View>
-        </Card>
+        </ScrollView>
 
-        <View style={styles.footer}>
-          <Text style={styles.footerText}>Already have an account? </Text>
-          <Link href="/(auth)/Login" style={styles.linkText}>
-            Sign In
-          </Link>
-        </View>
-      </ScrollView>
-
-      <LoadingOverlay visible={isLoading} message="Creating account..." />
-    </KeyboardAvoidingView>
+        <LoadingOverlay visible={isLoading} message="Creating account..." />
+      </KeyboardAvoidingView>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  safeArea: {
     flex: 1,
     backgroundColor: colors.background.primary,
   },
+  container: {
+    flex: 1,
+  },
   scrollContent: {
     flexGrow: 1,
-    padding: spacing.xl,
-    paddingBottom: 40,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.xl,
     justifyContent: 'center',
   },
   header: {
     alignItems: 'center',
-    marginBottom: 32,
+    marginBottom: spacing.lg,
   },
   logoContainer: {
-    width: 80,
-    height: 80,
-    borderRadius: radius['2xl'],
-    backgroundColor: colors.primaryLight,
+    width: 56,
+    height: 56,
+    borderRadius: radius.xl,
+    backgroundColor: colors.primary.DEFAULT,
     justifyContent: 'center',
     alignItems: 'center',
-    marginBottom: 16,
-    shadowColor: colors.primary.DEFAULT,
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.3,
-    shadowRadius: 16,
-    elevation: 8,
-  },
-  logo: {
-    fontSize: 40,
+    marginBottom: spacing.md,
   },
   title: {
     fontFamily: typography.sansBold,
-    fontSize: 28,
-    fontWeight: '800',
+    fontSize: 24,
     color: colors.text.primary,
     marginBottom: 4,
   },
   subtitle: {
     fontFamily: typography.sans,
-    fontSize: 16,
-    color: colors.text.muted,
+    fontSize: 14,
+    color: colors.text.secondary,
   },
   formCard: {
     width: '100%',
-    maxWidth: 400,
+    maxWidth: 420,
     alignSelf: 'center',
   },
-  formTitle: {
-    fontFamily: typography.sansBold,
-    fontSize: 22,
-    fontWeight: '700',
-    color: colors.text.primary,
-    marginBottom: 24,
-    textAlign: 'center',
+  sectionLabel: {
+    fontFamily: typography.sansSemiBold,
+    fontSize: 11,
+    letterSpacing: 0.8,
+    color: colors.text.tertiary,
+    marginBottom: spacing.sm,
   },
   roleSelector: {
     flexDirection: 'row',
-    gap: spacing.md,
-    marginBottom: spacing.xl,
+    gap: spacing.sm,
+    marginBottom: spacing.lg,
   },
   roleOption: {
     flex: 1,
-    padding: spacing.lg,
-    borderRadius: radius.xl,
-    borderWidth: 2,
+    padding: spacing.md,
+    borderRadius: radius.md,
+    borderWidth: 1.5,
     borderColor: colors.border.default,
-    backgroundColor: colors.surface.DEFAULT,
+    backgroundColor: colors.background.secondary,
+    alignItems: 'center',
+    gap: 4,
   },
   roleOptionSelected: {
     borderColor: colors.primary.DEFAULT,
@@ -285,9 +349,8 @@ const styles = StyleSheet.create({
   roleOptionText: {
     fontFamily: typography.sansSemiBold,
     fontSize: 14,
-    fontWeight: '600',
     color: colors.text.primary,
-    marginBottom: spacing.xs,
+    marginTop: 2,
   },
   roleOptionTextSelected: {
     color: colors.primary.DEFAULT,
@@ -295,37 +358,46 @@ const styles = StyleSheet.create({
   roleOptionDesc: {
     fontFamily: typography.sans,
     fontSize: 12,
-    color: colors.text.muted,
+    color: colors.text.tertiary,
+    textAlign: 'center',
+  },
+  formFields: {
+    gap: spacing.md,
   },
   errorContainer: {
-    backgroundColor: colors.error.bgMedium,
-    borderRadius: radius.md,
-    padding: spacing.md,
-    marginBottom: spacing.lg,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: colors.error.bg,
     borderWidth: 1,
     borderColor: colors.error.border,
+    borderRadius: radius.md,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
   },
   errorText: {
-    color: colors.error.DEFAULT,
-    fontSize: 14,
-    textAlign: 'center',
-    fontFamily: typography.sans,
+    flex: 1,
+    fontFamily: typography.sansMedium,
+    fontSize: 13,
+    color: colors.error.dark,
+  },
+  submitBtn: {
+    marginTop: spacing.xs,
   },
   footer: {
     flexDirection: 'row',
     justifyContent: 'center',
-    marginTop: 24,
-    gap: 4,
+    alignItems: 'center',
+    marginTop: spacing.lg,
   },
   footerText: {
-    color: colors.text.muted,
-    fontSize: 14,
     fontFamily: typography.sans,
+    fontSize: 14,
+    color: colors.text.secondary,
   },
   linkText: {
-    color: colors.primary.DEFAULT,
-    fontSize: 14,
-    fontWeight: '600',
     fontFamily: typography.sansSemiBold,
+    fontSize: 14,
+    color: colors.primary.DEFAULT,
   },
 });

@@ -1,9 +1,7 @@
-'use client';
-
 import React from 'react';
-import { View, Text, TouchableOpacity, Image, StyleSheet } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { colors, gradients, shadows, radius, spacing, typography } from '@/constants/colors';
+import { colors, radius, shadows, spacing, typography } from '@/constants/colors';
 import { VendorListItemDto } from '@/services/employee';
 
 interface RestaurantCardProps {
@@ -12,63 +10,83 @@ interface RestaurantCardProps {
   style?: any;
 }
 
+export function isVendorOpenNow(operatingHours?: { open: string; close: string }): boolean {
+  if (!operatingHours?.open || !operatingHours?.close) return true;
+  const [openH, openM] = operatingHours.open.split(':').map(Number);
+  const [closeH, closeM] = operatingHours.close.split(':').map(Number);
+  if (Number.isNaN(openH) || Number.isNaN(closeH)) return true;
+
+  const now = new Date();
+  const nowMinutes = now.getHours() * 60 + now.getMinutes();
+  const openMinutes = openH * 60 + (openM || 0);
+  const closeMinutes = closeH * 60 + (closeM || 0);
+  return nowMinutes >= openMinutes && nowMinutes <= closeMinutes;
+}
+
+function getInitials(name: string): string {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return 'FT';
+  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+  return `${words[0][0]}${words[1][0]}`.toUpperCase();
+}
+
 export const RestaurantCard = ({ vendor, onPress, style }: RestaurantCardProps) => {
   const rating = vendor.rating || 0;
   const menuItemCount = vendor.menuItemCount || 0;
   const openTime = vendor.operatingHours?.open || '08:00';
   const closeTime = vendor.operatingHours?.close || '22:00';
-  const city = vendor.address?.city || 'Unknown';
-  const state = vendor.address?.state || '';
-
-  // Determine price tier based on rating/menu count (mock logic)
-  const priceTier = rating >= 4.5 ? '$$$$' : rating >= 4.0 ? '$$$' : '$$';
+  const isOpen = isVendorOpenNow(vendor.operatingHours);
+  const locationParts = [vendor.address?.street, vendor.address?.city].filter(Boolean);
+  const locationLabel = locationParts.length > 0 ? locationParts.join(', ') : 'Campus Dining Hall';
 
   return (
     <TouchableOpacity
       style={[styles.card, style]}
       onPress={onPress}
-      activeOpacity={0.8}
-      accessibilityLabel={`${vendor.businessName}, ${rating} stars, ${menuItemCount} items`}
+      activeOpacity={0.85}
+      accessibilityLabel={`${vendor.businessName}, ${isOpen ? 'Open' : 'Closed'}, ${menuItemCount} items`}
     >
-      <View style={styles.imageContainer}>
-        <Image
-          source={{
-            uri: 'https://images.unsplash.com/photo-1559339352-11d035aa65de?q=80&w=300&auto=format&fit=crop',
-          }}
-          style={styles.image}
-          resizeMode="cover"
-        />
-        {/* Accent border on image */}
-        <View style={styles.imageAccent} />
+      <View style={[styles.monogramBox, !isOpen && styles.monogramBoxClosed]}>
+        <Text style={[styles.monogramText, !isOpen && styles.monogramTextClosed]}>
+          {getInitials(vendor.businessName)}
+        </Text>
       </View>
+
       <View style={styles.content}>
         <View style={styles.headerRow}>
-          <Text style={styles.name} numberOfLines={1}>{vendor.businessName}</Text>
-          <View style={styles.ratingBadge}>
-            <Ionicons name="star" size={12} color={colors.primary.DEFAULT} fill={colors.primary.DEFAULT} />
-            <Text style={styles.ratingText}>{rating.toFixed(1)}</Text>
+          <Text style={styles.name} numberOfLines={1}>
+            {vendor.businessName}
+          </Text>
+          <View style={[styles.statusPill, isOpen ? styles.statusOpen : styles.statusClosed]}>
+            <View style={[styles.statusDot, { backgroundColor: isOpen ? colors.success.DEFAULT : colors.text.muted }]} />
+            <Text style={[styles.statusText, { color: isOpen ? colors.success.dark : colors.text.tertiary }]}>
+              {isOpen ? 'Open' : 'Closed'}
+            </Text>
           </View>
         </View>
-        <Text style={styles.cuisine}>
-          Multi-Cuisine • {city}
+
+        <Text style={styles.location} numberOfLines={1}>
+          {locationLabel}
         </Text>
+
         <View style={styles.metaRow}>
           <View style={styles.metaItem}>
-            <Ionicons name="time" size={11} color={colors.text.muted} />
-            <Text style={styles.metaText}>{openTime} - {closeTime}</Text>
+            <Ionicons name="star" size={12} color={colors.warning.light} />
+            <Text style={styles.metaStrong}>{rating > 0 ? rating.toFixed(1) : 'New'}</Text>
           </View>
+          <Text style={styles.metaDot}>•</Text>
           <View style={styles.metaItem}>
-            <Ionicons name="restaurant" size={11} color={colors.text.muted} />
-            <Text style={styles.metaText}>{menuItemCount} items</Text>
+            <Ionicons name="time-outline" size={12} color={colors.text.tertiary} />
+            <Text style={styles.metaText}>{openTime} – {closeTime}</Text>
           </View>
-          <View style={styles.metaItem}>
-            <Text style={styles.priceTier}>{priceTier}</Text>
-          </View>
+          <Text style={styles.metaDot}>•</Text>
+          <Text style={styles.metaText}>
+            {menuItemCount} {menuItemCount === 1 ? 'item' : 'items'}
+          </Text>
         </View>
       </View>
-      <View style={styles.arrowContainer}>
-        <Ionicons name="chevron-forward" size={20} color={colors.text.muted} />
-      </View>
+
+      <Ionicons name="chevron-forward" size={18} color={colors.text.muted} />
     </TouchableOpacity>
   );
 };
@@ -78,43 +96,40 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface.DEFAULT,
     borderWidth: 1,
     borderColor: colors.border.default,
-    borderRadius: radius['2xl'],
-    overflow: 'hidden',
+    borderRadius: radius.xl,
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
-    padding: spacing.sm,
-    shadowColor: colors.shadow.color,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: colors.shadow.opacity,
-    shadowRadius: colors.shadow.radius,
-    elevation: colors.shadow.elevation,
+    padding: spacing.md,
+    ...shadows.xs,
   },
-  imageContainer: {
-    width: 80,
-    height: 80,
-    borderRadius: radius.xl,
-    overflow: 'hidden',
-    position: 'relative',
+  monogramBox: {
+    width: 54,
+    height: 54,
+    borderRadius: radius.lg,
+    backgroundColor: colors.primaryLight,
+    borderWidth: 1,
+    borderColor: colors.primaryBorder,
+    justifyContent: 'center',
+    alignItems: 'center',
     flexShrink: 0,
   },
-  image: {
-    width: '100%',
-    height: '100%',
+  monogramBoxClosed: {
+    backgroundColor: colors.background.secondary,
+    borderColor: colors.border.default,
   },
-  imageAccent: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    height: 2,
-    backgroundColor: colors.primary.DEFAULT,
-    opacity: 0.6,
+  monogramText: {
+    fontFamily: typography.sansBold,
+    fontSize: 18,
+    color: colors.primary.DEFAULT,
+  },
+  monogramTextClosed: {
+    color: colors.text.muted,
   },
   content: {
     flex: 1,
     minWidth: 0,
-    gap: spacing.xs,
+    gap: 4,
   },
   headerRow: {
     flexDirection: 'row',
@@ -123,58 +138,67 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   name: {
+    flex: 1,
     fontFamily: typography.sansSemiBold,
-    fontSize: 17,
+    fontSize: 16,
     color: colors.text.primary,
-    lineHeight: 22,
   },
-  ratingBadge: {
+  statusPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 3,
-    backgroundColor: colors.primaryLight,
-    borderWidth: 1,
-    borderColor: colors.border.default,
-    borderRadius: radius.full,
+    gap: 4,
     paddingHorizontal: 8,
     paddingVertical: 3,
+    borderRadius: radius.full,
+    borderWidth: 1,
   },
-  ratingText: {
+  statusOpen: {
+    backgroundColor: colors.success.bg,
+    borderColor: colors.success.border,
+  },
+  statusClosed: {
+    backgroundColor: colors.background.secondary,
+    borderColor: colors.border.default,
+  },
+  statusDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  statusText: {
     fontFamily: typography.sansSemiBold,
     fontSize: 11,
-    color: colors.primary.DEFAULT,
   },
-  cuisine: {
+  location: {
     fontFamily: typography.sans,
-    fontSize: 11,
-    color: colors.text.muted,
-    lineHeight: 16,
+    fontSize: 13,
+    color: colors.text.secondary,
   },
   metaRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.md,
-    marginTop: spacing.xs,
-    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 2,
   },
   metaItem: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 3,
+  },
+  metaStrong: {
+    fontFamily: typography.sansSemiBold,
+    fontSize: 12,
+    color: colors.text.primary,
+    fontVariant: ['tabular-nums'],
   },
   metaText: {
-    fontFamily: typography.sans,
-    fontSize: 11,
+    fontFamily: typography.sansMedium,
+    fontSize: 12,
+    color: colors.text.tertiary,
+    fontVariant: ['tabular-nums'],
+  },
+  metaDot: {
+    fontSize: 12,
     color: colors.text.muted,
-  },
-  priceTier: {
-    fontFamily: typography.sansSemiBold,
-    fontSize: 11,
-    letterSpacing: 0.3,
-    color: colors.text.primary,
-  },
-  arrowContainer: {
-    paddingLeft: spacing.sm,
-    paddingRight: spacing.xs,
   },
 });

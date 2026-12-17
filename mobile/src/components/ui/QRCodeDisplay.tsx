@@ -1,10 +1,8 @@
-'use client';
-
-import { View, Text, ViewStyle, StyleSheet } from 'react-native';
+import React from 'react';
+import { View, Text, StyleSheet } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
-import { useSharedValue, withTiming, withRepeat, Easing, useAnimatedStyle, interpolate } from 'react-native-reanimated';
-import Animated from 'react-native-reanimated';
-import { colors } from '@/constants/colors';
+import { Ionicons } from '@expo/vector-icons';
+import { colors, radius, shadows, spacing, typography } from '@/constants/colors';
 
 interface QRCodeDisplayProps {
   data: string;
@@ -17,79 +15,111 @@ interface QRCodeDisplayProps {
 
 export function QRCodeDisplay({
   data,
-  size = 280,
+  size = 220,
   orderNumber,
   showLabel = true,
   onRefresh,
-  className,
 }: QRCodeDisplayProps) {
-  const pulseAnim = useSharedValue(0);
-
-  pulseAnim.value = withRepeat(
-    withTiming(1, { duration: 2000, easing: Easing.inOut(Easing.ease) }),
-    -1,
-    true
-  );
-
-  const containerStyle = {
-    alignItems: 'center',
-    gap: 16,
-  } as ViewStyle;
-
-  const qrContainerStyle = useAnimatedStyle(() => ({
-    width: size + 32,
-    height: size + 32,
-    backgroundColor: '#0F172A',
-    borderRadius: 20,
-    padding: 16,
-    justifyContent: 'center',
-    alignItems: 'center',
-    shadowColor: '#FF5722',
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: interpolate(pulseAnim.value, [0, 1], [0.1, 0.3]),
-    shadowRadius: interpolate(pulseAnim.value, [0, 1], [10, 20]),
-    elevation: 10,
-  }));
-
   return (
-    <View style={[containerStyle] as ViewStyle[]}>
-      <Animated.View style={qrContainerStyle}>
-        <QRCode
-          value={data}
-          size={size}
-          color='#FFFFFF'
-          backgroundColor='#0F172A'
-        />
-      </Animated.View>
-
-      {orderNumber && showLabel && (
-        <View style={{ alignItems: 'center', gap: 4 }}>
-          <Text style={{
-            fontSize: 18,
-            fontWeight: '700',
-            color: '#1E293B',
-            fontFamily: 'monospace',
-            letterSpacing: 2,
-          }}>
-            {orderNumber}
-          </Text>
-          <Text style={{
-            fontSize: 13,
-            color: '#9CA3AF',
-            fontWeight: '500',
-          }}>
-            Scan at counter for pickup
-          </Text>
+    <View style={styles.container}>
+      <View style={styles.passCard}>
+        <View style={styles.passHeader}>
+          <Ionicons name="qr-code-outline" size={16} color={colors.primary.DEFAULT} />
+          <Text style={styles.passHeaderText}>COUNTER PICKUP PASS</Text>
         </View>
-      )}
+
+        <View style={styles.qrFrame}>
+          <QRCode
+            value={data || 'NO_TOKEN'}
+            size={size}
+            color={colors.text.primary}
+            backgroundColor={colors.surface.DEFAULT}
+          />
+        </View>
+
+        {orderNumber && showLabel && (
+          <View style={styles.orderMeta}>
+            <Text style={styles.orderNumber}>{orderNumber}</Text>
+            <Text style={styles.pickupHint}>Show this pass at the counter for instant handoff</Text>
+          </View>
+        )}
+      </View>
 
       {onRefresh && (
-        <View style={{ marginTop: 8, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <Text style={{ fontSize: 12, color: '#9CA3AF' }}>
-            QR refreshes every 30s for security
-          </Text>
+        <View style={styles.refreshNote}>
+          <Ionicons name="shield-checkmark-outline" size={14} color={colors.primary.DEFAULT} />
+          <Text style={styles.refreshText}>Encrypted single-use handoff token</Text>
         </View>
       )}
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  container: {
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  passCard: {
+    backgroundColor: colors.surface.DEFAULT,
+    borderWidth: 1,
+    borderColor: colors.border.default,
+    borderRadius: radius.xl,
+    padding: spacing.lg,
+    alignItems: 'center',
+    gap: spacing.md,
+    ...shadows.md,
+  },
+  passHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: colors.primaryLight,
+    borderWidth: 1,
+    borderColor: colors.primaryBorder,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: radius.full,
+  },
+  passHeaderText: {
+    fontFamily: typography.sansSemiBold,
+    fontSize: 11,
+    letterSpacing: 0.8,
+    color: colors.primary.DEFAULT,
+  },
+  qrFrame: {
+    padding: spacing.md,
+    backgroundColor: colors.surface.DEFAULT,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.border.default,
+  },
+  orderMeta: {
+    alignItems: 'center',
+    gap: 4,
+  },
+  orderNumber: {
+    fontFamily: typography.sansBold,
+    fontSize: 17,
+    color: colors.text.primary,
+    letterSpacing: 1.2,
+    fontVariant: ['tabular-nums'],
+  },
+  pickupHint: {
+    fontFamily: typography.sans,
+    fontSize: 13,
+    color: colors.text.secondary,
+    textAlign: 'center',
+  },
+  refreshNote: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 4,
+  },
+  refreshText: {
+    fontFamily: typography.sansMedium,
+    fontSize: 12,
+    color: colors.text.tertiary,
+  },
+});

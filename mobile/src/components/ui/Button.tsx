@@ -1,6 +1,4 @@
-'use client';
-
-import { TouchableOpacity, Text, TextStyle, ViewStyle } from 'react-native';
+import { TouchableOpacity, Text, TextStyle, ViewStyle, ActivityIndicator } from 'react-native';
 import { colors, radius, spacing, typography } from '@/constants/colors';
 
 interface ButtonProps extends React.ComponentPropsWithoutRef<typeof TouchableOpacity> {
@@ -31,25 +29,20 @@ export function Button({
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.sm,
-    borderRadius: radius.lg,
+    borderRadius: radius.md,
   };
 
   const variantStyles: Record<string, ViewStyle> = {
     primary: {
       backgroundColor: colors.primary.DEFAULT,
-      shadowColor: colors.primary.DEFAULT,
-      shadowOffset: { width: 0, height: 4 },
-      shadowOpacity: 0.15,
-      shadowRadius: 12,
-      elevation: 3,
     },
     secondary: {
       backgroundColor: colors.background.secondary,
       borderWidth: 1,
-      borderColor: colors.border.default,
+      borderColor: colors.border.strong,
     },
     outline: {
-      backgroundColor: 'transparent',
+      backgroundColor: colors.surface.DEFAULT,
       borderWidth: 1.5,
       borderColor: colors.primary.DEFAULT,
     },
@@ -64,26 +57,28 @@ export function Button({
   };
 
   const sizeStyles: Record<string, ViewStyle> = {
-    sm: { paddingHorizontal: spacing.md, paddingVertical: spacing.sm, minHeight: 36 },
-    md: { paddingHorizontal: spacing.lg, paddingVertical: spacing.md, minHeight: 44 },
-    lg: { paddingHorizontal: spacing.xl, paddingVertical: spacing.md + 2, minHeight: 52 },
+    sm: { paddingHorizontal: 14, paddingVertical: 8, minHeight: 36 },
+    md: { paddingHorizontal: 18, paddingVertical: 12, minHeight: 46 },
+    lg: { paddingHorizontal: 24, paddingVertical: 14, minHeight: 52 },
   };
 
   const textStyles: Record<string, TextStyle> = {
-    primary: { color: colors.primary.foreground, fontWeight: '600' as const },
-    secondary: { color: colors.text.primary, fontWeight: '600' as const },
-    outline: { color: colors.primary.DEFAULT, fontWeight: '600' as const },
-    ghost: { color: colors.primary.DEFAULT, fontWeight: '500' as const },
-    danger: { color: colors.error.DEFAULT, fontWeight: '600' as const },
+    primary: { color: colors.primary.foreground, fontFamily: typography.sansSemiBold },
+    secondary: { color: colors.text.primary, fontFamily: typography.sansSemiBold },
+    outline: { color: colors.primary.DEFAULT, fontFamily: typography.sansSemiBold },
+    ghost: { color: colors.primary.DEFAULT, fontFamily: typography.sansMedium },
+    danger: { color: colors.error.DEFAULT, fontFamily: typography.sansSemiBold },
   };
 
   const textSizeStyles: Record<string, TextStyle> = {
-    sm: { fontSize: typography.sm, letterSpacing: typography.wideTracking },
-    md: { fontSize: typography.md, letterSpacing: typography.wideTracking },
-    lg: { fontSize: typography.lg, letterSpacing: typography.wideTracking },
+    sm: { fontSize: typography.sm },
+    md: { fontSize: 15 },
+    lg: { fontSize: typography.md },
   };
 
   const isDisabled = disabled || loading;
+  const spinnerColor =
+    variant === 'primary' ? colors.primary.foreground : variant === 'danger' ? colors.error.DEFAULT : colors.primary.DEFAULT;
 
   return (
     <TouchableOpacity
@@ -94,27 +89,17 @@ export function Button({
         variantStyles[variant],
         sizeStyles[size],
         fullWidth && { width: '100%' },
-        isDisabled && { opacity: 0.5 },
+        isDisabled && { opacity: 0.55 },
         style,
       ] as ViewStyle[]}
-      activeOpacity={0.85}
+      activeOpacity={0.82}
     >
       {loading ? (
-        <Text
-          style={[
-            { color: variant === 'outline' || variant === 'ghost' ? colors.primary.DEFAULT : colors.primary.foreground },
-            textSizeStyles[size],
-          ] as TextStyle[]}
-        >
-          Loading...
-        </Text>
+        <ActivityIndicator size="small" color={spinnerColor} />
       ) : (
         <>
           {leftIcon}
-          <Text style={[
-            textStyles[variant],
-            textSizeStyles[size],
-          ] as TextStyle[]}>
+          <Text style={[textStyles[variant], textSizeStyles[size]] as TextStyle[]}>
             {children}
           </Text>
           {rightIcon}

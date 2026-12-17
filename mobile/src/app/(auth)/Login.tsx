@@ -1,17 +1,23 @@
-'use client';
-
 import React from 'react';
-import { View, Text, TouchableOpacity, KeyboardAvoidingView, Platform, ScrollView, StyleSheet } from 'react-native';
-import { useForm } from 'react-hook-form';
-import { Link, useRouter } from 'expo-router';
+import {
+  View,
+  Text,
+  TouchableOpacity,
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StyleSheet,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useForm, Controller } from 'react-hook-form';
+import { Link } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
 import { useAuthStore } from '@/store/authStore';
-import { authApi } from '@/services/auth';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Card } from '@/components/ui/Card';
 import { LoadingOverlay } from '@/components/ui/LoadingOverlay';
 import { colors, spacing, radius, typography } from '@/constants/colors';
-import { validateEmail, validatePassword } from '@/utils/validation';
 
 interface LoginForm {
   email: string;
@@ -19,289 +25,333 @@ interface LoginForm {
 }
 
 export default function LoginScreen() {
-  const router = useRouter();
   const { login, isLoading } = useAuthStore();
   const [error, setError] = React.useState<string | null>(null);
+  const [showPassword, setShowPassword] = React.useState(false);
+  const [showDemoAccounts, setShowDemoAccounts] = React.useState(false);
 
   const {
-    register,
+    control,
     handleSubmit,
     formState: { errors },
-    setValue,
-  } = useForm<LoginForm>();
+  } = useForm<LoginForm>({
+    defaultValues: { email: '', password: '' },
+  });
+
+  const handleLoginError = (err: any) => {
+    const message =
+      err?.response?.data?.error?.Message ||
+      err?.response?.data?.errorInfo?.Message ||
+      err?.message ||
+      'Invalid credentials. Please try again.';
+    setError(message);
+  };
 
   const onSubmit = async (data: LoginForm) => {
-    console.log('[LoginScreen] onSubmit called:', data.email);
     setError(null);
     try {
-      await login(data.email, data.password);
-      console.log('[LoginScreen] login success');
-      // RootNavigator will handle role-based redirect
+      await login(data.email.trim(), data.password);
     } catch (err: any) {
-      console.log('[LoginScreen] login error:', err);
-      const message = err.response?.data?.error?.Message || err.response?.data?.errorInfo?.Message || 'Login failed. Please try again.';
-      setError(message);
+      handleLoginError(err);
     }
   };
 
-  // TEST: Auto-login button for E2E testing (seeded employee account)
-  const handleTestLogin = async () => {
-    console.log('[LoginScreen] Test login pressed');
+  const handleDemoLogin = async (email: string, password: string) => {
     setError(null);
     try {
-      await login('employee@test.com', 'password123');
-      console.log('[LoginScreen] Test login success');
+      await login(email, password);
     } catch (err: any) {
-      console.log('[LoginScreen] Test login error:', err);
-      const message = err.response?.data?.error?.Message || err.response?.data?.errorInfo?.Message || 'Login failed. Please try again.';
-      setError(message);
-    }
-  };
-
-  // TEST: Auto-login button for SuperAdmin E2E testing (seeded superadmin account)
-  const handleSuperAdminTestLogin = async () => {
-    console.log('[LoginScreen] SuperAdmin test login pressed');
-    setError(null);
-    try {
-      await login('admin@test.com', 'Admin@123');
-      console.log('[LoginScreen] SuperAdmin test login success');
-    } catch (err: any) {
-      console.log('[LoginScreen] SuperAdmin test login error:', err);
-      const message = err.response?.data?.error?.Message || err.response?.data?.errorInfo?.Message || 'Login failed. Please try again.';
-      setError(message);
-    }
-  };
-
-  // TEST: Auto-login button for Vendor E2E testing (seeded vendor account)
-  const handleVendorTestLogin = async () => {
-    console.log('[LoginScreen] Vendor test login pressed');
-    setError(null);
-    try {
-      await login('vendor@foodtech.com', 'password123');
-      console.log('[LoginScreen] Vendor test login success');
-    } catch (err: any) {
-      console.log('[LoginScreen] Vendor test login error:', err);
-      const message = err.response?.data?.error?.Message || err.response?.data?.errorInfo?.Message || 'Login failed. Please try again.';
-      setError(message);
+      handleLoginError(err);
     }
   };
 
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      style={styles.container}
-      keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 0}
-    >
-      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-        <View style={styles.header}>
-          <View style={styles.logoContainer}>
-            <Text style={styles.logo}>🍛</Text>
-          </View>
-          <Text style={styles.title}>FoodTech</Text>
-          <Text style={styles.subtitle}>Sign in to your account</Text>
-        </View>
-
-        <Card style={styles.formCard} padding="lg">
-          <Text style={styles.formTitle}>Welcome Back</Text>
-
-          <View>
-            <Input
-              {...register('email', {
-                required: 'Email is required',
-                pattern: {
-                  value: /^[^\s@]+@[^\s@]+\.[^\s@]+$/,
-                  message: 'Invalid email format',
-                },
-              })}
-              label="Email"
-              placeholder="Enter your email"
-              keyboardType="email-address"
-              autoCapitalize="none"
-              error={errors.email?.message}
-            />
-
-            <Input
-              {...register('password', {
-                required: 'Password is required',
-                minLength: { value: 1, message: 'Password is required' },
-              })}
-              label="Password"
-              placeholder="Enter your password"
-              secureTextEntry
-              error={errors.password?.message}
-            />
-
-            {error && (
-              <View style={styles.errorContainer}>
-                <Text style={styles.errorText}>{error}</Text>
-              </View>
-            )}
-
-            <View style={styles.forgotPassword}>
-              <TouchableOpacity>
-                <Text style={styles.forgotPasswordText}>Forgot Password?</Text>
-              </TouchableOpacity>
+    <SafeAreaView style={styles.safeArea}>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={styles.container}
+      >
+        <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+          <View style={styles.header}>
+            <View style={styles.logoContainer}>
+              <Ionicons name="restaurant" size={30} color={colors.primary.foreground} />
             </View>
-
-            <Button
-              variant="primary"
-              size="lg"
-              fullWidth
-              loading={isLoading}
-              className="mt-4"
-              onPress={() => {
-                console.log('[LoginScreen] Button onPress fired!');
-                handleSubmit(onSubmit)();
-              }}
-            >
-              Sign In
-            </Button>
-
-            <Button
-              variant="secondary"
-              size="md"
-              fullWidth
-              loading={isLoading}
-              className="mt-4"
-              onPress={handleTestLogin}
-            >
-              Test Login (Employee)
-            </Button>
-
-            <Button
-              variant="outline"
-              size="md"
-              fullWidth
-              loading={isLoading}
-              className="mt-4"
-              onPress={handleSuperAdminTestLogin}
-            >
-              Test Login (SuperAdmin)
-            </Button>
-
-            <Button
-              variant="secondary"
-              size="md"
-              fullWidth
-              loading={isLoading}
-              className="mt-4"
-              onPress={handleVendorTestLogin}
-            >
-              Test Login (Vendor)
-            </Button>
+            <Text style={styles.brandBadge}>ENTERPRISE DINING</Text>
+            <Text style={styles.title}>FoodTech Workplace</Text>
+            <Text style={styles.subtitle}>
+              Order campus meals ahead and skip the counter queue
+            </Text>
           </View>
-        </Card>
 
-        <View style={styles.footer}>
-          <Text style={styles.footerText}>{"Don't have an account? "}</Text>
-          <Link href="/(auth)/Register" style={styles.linkText}>
-            Sign Up
-          </Link>
-        </View>
-      </ScrollView>
+          <Card style={styles.formCard} padding="lg" elevation={2}>
+            <Text style={styles.formTitle}>Sign in to your account</Text>
 
-      <LoadingOverlay visible={isLoading} message="Signing in..." />
-    </KeyboardAvoidingView>
+            <View style={styles.formFields}>
+              <Controller
+                control={control}
+                name="email"
+                rules={{
+                  required: 'Work email is required',
+                  pattern: {
+                    value: /^[^\s@]+@[^\s@]+\.[^\s@]+$/,
+                    message: 'Enter a valid email address',
+                  },
+                }}
+                render={({ field: { onChange, onBlur, value } }) => (
+                  <Input
+                    label="Work Email"
+                    placeholder="name@company.com"
+                    keyboardType="email-address"
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    value={value}
+                    onChangeText={onChange}
+                    onBlur={onBlur}
+                    leftIcon={<Ionicons name="mail-outline" size={18} color={colors.text.tertiary} />}
+                    error={errors.email?.message}
+                  />
+                )}
+              />
+
+              <Controller
+                control={control}
+                name="password"
+                rules={{ required: 'Password is required' }}
+                render={({ field: { onChange, onBlur, value } }) => (
+                  <Input
+                    label="Password"
+                    placeholder="Enter your password"
+                    secureTextEntry={!showPassword}
+                    value={value}
+                    onChangeText={onChange}
+                    onBlur={onBlur}
+                    leftIcon={<Ionicons name="lock-closed-outline" size={18} color={colors.text.tertiary} />}
+                    rightIcon={
+                      <TouchableOpacity
+                        onPress={() => setShowPassword(prev => !prev)}
+                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                      >
+                        <Ionicons
+                          name={showPassword ? 'eye-off-outline' : 'eye-outline'}
+                          size={18}
+                          color={colors.text.tertiary}
+                        />
+                      </TouchableOpacity>
+                    }
+                    error={errors.password?.message}
+                  />
+                )}
+              />
+
+              {error && (
+                <View style={styles.errorContainer}>
+                  <Ionicons name="alert-circle-outline" size={16} color={colors.error.DEFAULT} />
+                  <Text style={styles.errorText}>{error}</Text>
+                </View>
+              )}
+
+              <Button
+                variant="primary"
+                size="lg"
+                fullWidth
+                loading={isLoading}
+                onPress={() => handleSubmit(onSubmit)()}
+                style={styles.submitBtn}
+              >
+                Sign In
+              </Button>
+            </View>
+          </Card>
+
+          <View style={styles.footer}>
+            <Text style={styles.footerText}>New to FoodTech? </Text>
+            <Link href="/(auth)/Register" style={styles.linkText}>
+              Create account
+            </Link>
+          </View>
+
+          {__DEV__ && (
+            <View style={styles.demoSection}>
+              <TouchableOpacity
+                style={styles.demoToggle}
+                onPress={() => setShowDemoAccounts(prev => !prev)}
+                activeOpacity={0.7}
+              >
+                <Ionicons name="code-slash-outline" size={14} color={colors.text.tertiary} />
+                <Text style={styles.demoToggleText}>
+                  {showDemoAccounts ? 'Hide Developer Demo Accounts' : 'Developer Demo Accounts'}
+                </Text>
+                <Ionicons
+                  name={showDemoAccounts ? 'chevron-up' : 'chevron-down'}
+                  size={14}
+                  color={colors.text.tertiary}
+                />
+              </TouchableOpacity>
+
+              {showDemoAccounts && (
+                <View style={styles.demoButtons}>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onPress={() => handleDemoLogin('employee@test.com', 'password123')}
+                    style={styles.demoBtn}
+                  >
+                    Employee
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onPress={() => handleDemoLogin('vendor@foodtech.com', 'password123')}
+                    style={styles.demoBtn}
+                  >
+                    Vendor
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onPress={() => handleDemoLogin('admin@test.com', 'Admin@123')}
+                    style={styles.demoBtn}
+                  >
+                    Admin
+                  </Button>
+                </View>
+              )}
+            </View>
+          )}
+        </ScrollView>
+
+        <LoadingOverlay visible={isLoading} message="Signing in..." />
+      </KeyboardAvoidingView>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  safeArea: {
     flex: 1,
     backgroundColor: colors.background.primary,
   },
+  container: {
+    flex: 1,
+  },
   scrollContent: {
     flexGrow: 1,
-    padding: spacing.xl,
-    paddingBottom: 40,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.xl,
     justifyContent: 'center',
   },
   header: {
     alignItems: 'center',
-    marginBottom: 32,
+    marginBottom: spacing.xl,
   },
   logoContainer: {
-    width: 80,
-    height: 80,
-    borderRadius: radius['2xl'],
-    backgroundColor: colors.primaryLight,
+    width: 60,
+    height: 60,
+    borderRadius: radius.xl,
+    backgroundColor: colors.primary.DEFAULT,
     justifyContent: 'center',
     alignItems: 'center',
-    marginBottom: 16,
-    shadowColor: colors.primary.DEFAULT,
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.3,
-    shadowRadius: 16,
-    elevation: 8,
+    marginBottom: spacing.md,
   },
-  logo: {
-    fontSize: 40,
+  brandBadge: {
+    fontFamily: typography.sansSemiBold,
+    fontSize: 11,
+    letterSpacing: 1.2,
+    color: colors.primary.DEFAULT,
+    marginBottom: 4,
   },
   title: {
     fontFamily: typography.sansBold,
-    fontSize: 28,
-    fontWeight: '800',
+    fontSize: 26,
     color: colors.text.primary,
-    marginBottom: 4,
+    marginBottom: 6,
   },
   subtitle: {
     fontFamily: typography.sans,
-    fontSize: 16,
-    color: colors.text.muted,
+    fontSize: 14,
+    color: colors.text.secondary,
+    textAlign: 'center',
+    maxWidth: 280,
+    lineHeight: 20,
   },
   formCard: {
     width: '100%',
-    maxWidth: 400,
+    maxWidth: 420,
     alignSelf: 'center',
   },
   formTitle: {
     fontFamily: typography.sansBold,
-    fontSize: 22,
-    fontWeight: '700',
+    fontSize: 18,
     color: colors.text.primary,
-    marginBottom: 24,
-    textAlign: 'center',
+    marginBottom: spacing.md,
+  },
+  formFields: {
+    gap: spacing.md,
   },
   errorContainer: {
-    backgroundColor: colors.error.bgMedium,
-    borderRadius: radius.md,
-    padding: spacing.md,
-    marginBottom: spacing.lg,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: colors.error.bg,
     borderWidth: 1,
     borderColor: colors.error.border,
+    borderRadius: radius.md,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
   },
   errorText: {
-    color: colors.error.DEFAULT,
-    fontSize: 14,
-    textAlign: 'center',
-    fontFamily: typography.sans,
-  },
-  forgotPassword: {
-    alignItems: 'flex-end',
-    marginTop: -8,
-    marginBottom: 8,
-  },
-  forgotPasswordText: {
-    color: colors.primary.DEFAULT,
-    fontSize: 14,
-    fontWeight: '500',
+    flex: 1,
     fontFamily: typography.sansMedium,
+    fontSize: 13,
+    color: colors.error.dark,
+  },
+  submitBtn: {
+    marginTop: spacing.xs,
   },
   footer: {
     flexDirection: 'row',
     justifyContent: 'center',
-    marginTop: 24,
-    gap: 4,
+    alignItems: 'center',
+    marginTop: spacing.lg,
   },
   footerText: {
-    color: colors.text.muted,
-    fontSize: 14,
     fontFamily: typography.sans,
+    fontSize: 14,
+    color: colors.text.secondary,
   },
   linkText: {
-    color: colors.primary.DEFAULT,
-    fontSize: 14,
-    fontWeight: '600',
     fontFamily: typography.sansSemiBold,
+    fontSize: 14,
+    color: colors.primary.DEFAULT,
+  },
+  demoSection: {
+    marginTop: spacing.xl,
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  demoToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    borderRadius: radius.full,
+    backgroundColor: colors.background.secondary,
+    borderWidth: 1,
+    borderColor: colors.border.default,
+  },
+  demoToggleText: {
+    fontFamily: typography.sansMedium,
+    fontSize: 12,
+    color: colors.text.tertiary,
+  },
+  demoButtons: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+    width: '100%',
+    maxWidth: 420,
+  },
+  demoBtn: {
+    flex: 1,
   },
 });

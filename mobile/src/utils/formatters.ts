@@ -8,6 +8,15 @@ export function formatCurrency(paise: number): string {
   }).format(rupees);
 }
 
+export function formatRupees(rupees: number): string {
+  return new Intl.NumberFormat('en-IN', {
+    style: 'currency',
+    currency: 'INR',
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+  }).format(rupees);
+}
+
 export function formatPrice(paise: number): string {
   const rupees = paise / 100;
   return rupees % 1 === 0

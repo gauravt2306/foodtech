@@ -1,9 +1,8 @@
-'use client';
-
 import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { colors, radius, typography } from '@/constants/colors';
 
 interface HeaderProps {
   title?: string;
@@ -26,22 +25,22 @@ export function Header({ title, showBack = false, onBack, rightElement, style }:
 
   return (
     <View style={[styles.container, style]}>
-      {showBack && (
-        <TouchableOpacity
-          style={styles.backButton}
-          onPress={handleBack}
-          activeOpacity={0.7}
-          accessibilityLabel="Go back"
-        >
-          <Ionicons name="chevron-back" size={28} color="#1E293B" />
-        </TouchableOpacity>
-      )}
+      <View style={styles.sideSlot}>
+        {showBack && (
+          <TouchableOpacity
+            style={styles.backButton}
+            onPress={handleBack}
+            activeOpacity={0.7}
+            accessibilityLabel="Go back"
+          >
+            <Ionicons name="chevron-back" size={22} color={colors.text.primary} />
+          </TouchableOpacity>
+        )}
+      </View>
       <View style={styles.titleContainer}>
-        {title && <Text style={styles.title}>{title}</Text>}
+        {title && <Text style={styles.title} numberOfLines={1}>{title}</Text>}
       </View>
-      <View style={[styles.rightContainer, { width: showBack ? 44 : undefined }]}>
-        {rightElement}
-      </View>
+      <View style={styles.rightContainer}>{rightElement}</View>
     </View>
   );
 }
@@ -52,15 +51,21 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 16,
-    paddingVertical: 12,
-    backgroundColor: '#FFFFFF',
+    paddingVertical: 10,
+    backgroundColor: colors.surface.DEFAULT,
     borderBottomWidth: 1,
-    borderBottomColor: '#F3F4F6',
-    height: 56,
+    borderBottomColor: colors.border.subtle,
+    minHeight: 56,
+  },
+  sideSlot: {
+    width: 40,
+    alignItems: 'flex-start',
   },
   backButton: {
-    width: 44,
-    height: 44,
+    width: 36,
+    height: 36,
+    borderRadius: radius.full,
+    backgroundColor: colors.background.secondary,
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -69,12 +74,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   title: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: '#1E293B',
+    fontFamily: typography.sansBold,
+    fontSize: 17,
+    color: colors.text.primary,
   },
   rightContainer: {
-    width: 44,
+    width: 40,
     alignItems: 'flex-end',
     justifyContent: 'center',
   },

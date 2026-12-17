@@ -1,327 +1,255 @@
-'use client';
-
-import { View, Text, TouchableOpacity, StyleSheet, ScrollView, Image } from 'react-native';
+import React from 'react';
+import { View, Text, StyleSheet, ScrollView, Alert } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
-import { vendorApi } from '@/services/vendor';
-import { Card } from '@/components/ui/Card';
-import { Button } from '@/components/ui/Button';
-import { Badge } from '@/components/ui/Badge';
-import { formatCurrency } from '@/utils/formatters';
 import { useRouter } from 'expo-router';
-import { colors, spacing, radius, typography } from '@/constants/colors';
 import { Ionicons } from '@expo/vector-icons';
-
-interface VendorProfile {
-  _id: string;
-  businessName: string;
-  gstNumber: string;
-  address: {
-    street: string;
-    city: string;
-    state: string;
-    pincode: string;
-  };
-  operatingHours: {
-    open: string;
-    close: string;
-  };
-  isApproved: boolean;
-  rating: number;
-  totalOrders: number;
-}
+import { vendorApi, VendorProfileDto } from '@/services/vendor';
+import { useAuthStore } from '@/store/authStore';
+import { AppHeader } from '@/components/ui/AppHeader';
+import { Card } from '@/components/ui/Card';
+import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
+import { Skeleton } from '@/components/ui/Skeleton';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { colors, spacing, radius, typography } from '@/constants/colors';
 
 export default function VendorProfileScreen() {
   const router = useRouter();
+  const { logout } = useAuthStore();
 
-  const { data, isLoading, isError } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['vendor-profile'],
     queryFn: () => vendorApi.getProfile(),
   });
 
-  const profile = data?.data?.data;
+  const profile: VendorProfileDto | undefined = (data as any)?.data?.data ?? (data as any)?.data ?? data;
+
+  const handleLogout = () => {
+    Alert.alert('Sign Out', 'Sign out from this vendor kitchen account?', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Sign Out',
+        style: 'destructive',
+        onPress: async () => {
+          await logout();
+          router.replace('/(auth)/Login');
+        },
+      },
+    ]);
+  };
 
   if (isLoading) {
     return (
-      <View style={styles.loadingContainer}>
-        <Text style={styles.loadingText}>Loading profile...</Text>
-      </View>
+      <SafeAreaView style={styles.container} edges={['top']}>
+        <AppHeader title="Store Profile" showBack={false} />
+        <View style={styles.skeletonWrap}>
+          <Skeleton variant="card" height={110} />
+          <Skeleton variant="card" height={180} />
+        </View>
+      </SafeAreaView>
     );
   }
 
   if (isError || !profile) {
     return (
-      <View style={styles.errorContainer}>
-        <Ionicons name="alert-circle" size={48} color={colors.error.DEFAULT} />
-        <Text style={styles.errorText}>Failed to load profile</Text>
-      </View>
+      <SafeAreaView style={styles.container} edges={['top']}>
+        <AppHeader title="Store Profile" showBack={false} />
+        <EmptyState
+          tone="error"
+          icon="alert-circle-outline"
+          title="Could not load store profile"
+          subtitle="Check your connection or ensure your vendor profile is configured."
+          actionLabel="Retry"
+          onAction={() => refetch()}
+        />
+      </SafeAreaView>
     );
   }
 
-  const handleEditHours = () => {
-    // Navigate to edit operating hours
-  };
-
   return (
-    <ScrollView
-      contentContainerStyle={styles.container}
-      showsVerticalScrollIndicator={false}
-    >
-      <Card style={styles.headerCard} padding="lg">
-        <View style={styles.headerContent}>
-          <View style={styles.avatarContainer}>
-            <Text style={styles.avatarText}>🏪</Text>
-          </View>
-          <View style={styles.headerInfo}>
-            <Text style={styles.businessName}>{profile.businessName}</Text>
-            <View style={styles.statusRow}>
-              <Badge variant={profile.isApproved ? 'veg' : 'nonveg'} size="sm">
-                {profile.isApproved ? 'APPROVED' : 'PENDING APPROVAL'}
-              </Badge>
-              <Text style={styles.rating}>
-                ⭐ {profile.rating?.toFixed(1) || '0.0'} • {profile.totalOrders || 0} orders
-              </Text>
+    <SafeAreaView style={styles.container} edges={['top']}>
+      <AppHeader title="Store Profile" subtitle="Kitchen Operations" showBack={false} />
+
+      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+        <Card padding="lg" elevation={1}>
+          <View style={styles.headerRow}>
+            <View style={styles.storeIcon}>
+              <Ionicons name="storefront-outline" size={26} color={colors.primary.DEFAULT} />
+            </View>
+            <View style={styles.headerInfo}>
+              <Text style={styles.businessName}>{profile.businessName}</Text>
+              <View style={styles.badgeRow}>
+                <Badge variant={profile.isApproved ? 'ready' : 'pending'} size="sm">
+                  {profile.isApproved ? 'APPROVED PARTNER' : 'PENDING APPROVAL'}
+                </Badge>
+              </View>
             </View>
           </View>
-        </View>
-      </Card>
+        </Card>
 
-      <Card style={styles.infoCard} padding="lg">
-        <Text style={styles.sectionTitle}>Business Information</Text>
-
-        <View style={styles.infoGrid}>
-          <View style={styles.infoItem}>
-            <Text style={styles.infoLabel}>GST Number</Text>
-            <Text style={styles.infoValue}>{profile.gstNumber}</Text>
-          </View>
-
-          <View style={styles.infoItem}>
-            <Text style={styles.infoLabel}>Address</Text>
-            <Text style={styles.infoValue} numberOfLines={2}>
-              {profile.address?.street}, {profile.address?.city}, {profile.address?.state} - {profile.address?.pincode}
-            </Text>
-          </View>
-
-          <View style={styles.infoItem}>
-            <Text style={styles.infoLabel}>Operating Hours</Text>
-            <Text style={styles.infoValue}>
-              {profile.operatingHours?.open || '09:00'} - {profile.operatingHours?.close || '22:00'}
-            </Text>
-          </View>
-
-          <View style={styles.infoItem}>
-            <Text style={styles.infoLabel}>Member Since</Text>
-            <Text style={styles.infoValue}>
-              January 2024
-            </Text>
-          </View>
-        </View>
-
-        <TouchableOpacity style={styles.editHoursBtn} onPress={handleEditHours} activeOpacity={0.8}>
-          <Text style={styles.editHoursBtnText}>Edit Operating Hours</Text>
-        </TouchableOpacity>
-      </Card>
-
-      <Card style={styles.statsCard} padding="lg">
-        <Text style={styles.sectionTitle}>Performance</Text>
-
-        <View style={styles.statsGrid}>
-          <View style={styles.statItem}>
+        <View style={styles.statsCard}>
+          <View style={styles.statCell}>
             <Text style={styles.statValue}>{profile.rating?.toFixed(1) || '0.0'}</Text>
             <Text style={styles.statLabel}>Rating</Text>
           </View>
           <View style={styles.statDivider} />
-          <View style={styles.statItem}>
+          <View style={styles.statCell}>
             <Text style={styles.statValue}>{profile.totalOrders || 0}</Text>
             <Text style={styles.statLabel}>Total Orders</Text>
           </View>
           <View style={styles.statDivider} />
-          <View style={styles.statItem}>
-            <Text style={styles.statValue}>
-              {profile.isApproved ? 'Active' : 'Pending'}
-            </Text>
+          <View style={styles.statCell}>
+            <Text style={styles.statValue}>{profile.isApproved ? 'Active' : 'Pending'}</Text>
             <Text style={styles.statLabel}>Status</Text>
           </View>
         </View>
-      </Card>
 
-      <View style={styles.footer}>
-        <Text style={styles.versionText}>FoodTech Vendor App v1.0.0</Text>
-      </View>
-    </ScrollView>
+        <Card padding="lg" elevation={1} style={styles.infoCard}>
+          <Text style={styles.sectionTitle}>Business Details</Text>
+
+          <View style={styles.infoItem}>
+            <Text style={styles.infoLabel}>GSTIN / TAX ID</Text>
+            <Text style={styles.infoValue}>{profile.gstNumber}</Text>
+          </View>
+
+          <View style={styles.infoItem}>
+            <Text style={styles.infoLabel}>CAMPUS LOCATION</Text>
+            <Text style={styles.infoValue}>
+              {[profile.address?.street, profile.address?.city, profile.address?.state, profile.address?.pincode]
+                .filter(Boolean)
+                .join(', ')}
+            </Text>
+          </View>
+
+          <View style={styles.infoItem}>
+            <Text style={styles.infoLabel}>OPERATING HOURS</Text>
+            <Text style={styles.infoValue}>
+              {profile.operatingHours?.open || '08:00'} – {profile.operatingHours?.close || '22:00'}
+            </Text>
+          </View>
+        </Card>
+
+        <View style={styles.actionsBlock}>
+          <Button
+            variant="secondary"
+            size="md"
+            fullWidth
+            onPress={() => router.push('/(auth)/RoleSelect')}
+            leftIcon={<Ionicons name="swap-horizontal-outline" size={18} color={colors.text.primary} />}
+          >
+            Switch Workspace
+          </Button>
+          <Button
+            variant="danger"
+            size="md"
+            fullWidth
+            onPress={handleLogout}
+            leftIcon={<Ionicons name="log-out-outline" size={18} color={colors.error.DEFAULT} />}
+          >
+            Sign Out
+          </Button>
+        </View>
+      </ScrollView>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  loadingContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: colors.background.primary,
-  },
-  loadingText: {
-    fontFamily: typography.sans,
-    fontSize: 16,
-    color: colors.text.muted,
-  },
-  errorContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: colors.background.primary,
-    padding: spacing.xl,
-    gap: spacing.md,
-  },
-  errorText: {
-    fontFamily: typography.sansSemiBold,
-    fontSize: 18,
-    color: colors.error.DEFAULT,
-  },
   container: {
     flex: 1,
     backgroundColor: colors.background.primary,
-    padding: spacing.lg,
-    paddingBottom: 40,
-    gap: spacing.lg,
   },
-  headerCard: {
-    backgroundColor: colors.surface.DEFAULT,
-    borderWidth: 1,
-    borderColor: colors.border.default,
-    borderRadius: radius['2xl'],
-    shadowColor: colors.shadow.color,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: colors.shadow.opacity,
-    shadowRadius: colors.shadow.radius,
-    elevation: colors.shadow.elevation,
+  skeletonWrap: {
+    padding: spacing.md,
+    gap: spacing.md,
   },
-  headerContent: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.lg,
+  scrollContent: {
+    padding: spacing.md,
+    gap: spacing.md,
+    paddingBottom: spacing['2xl'],
   },
-  avatarContainer: {
-    width: 80,
-    height: 80,
-    borderRadius: radius['2xl'],
-    backgroundColor: colors.primaryLight,
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: colors.primaryLight,
-  },
-  avatarText: {
-    fontSize: 40,
-  },
-  headerInfo: {
-    flex: 1,
-  },
-  businessName: {
-    fontFamily: typography.sansBold,
-    fontSize: 22,
-    color: colors.text.primary,
-    marginBottom: spacing.sm,
-  },
-  statusRow: {
+  headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
-    flexWrap: 'wrap',
   },
-  rating: {
-    fontFamily: typography.sansSemiBold,
-    fontSize: 14,
-    color: colors.text.muted,
-  },
-  infoCard: {
-    backgroundColor: colors.surface.DEFAULT,
-    borderWidth: 1,
-    borderColor: colors.border.default,
-    borderRadius: radius['2xl'],
-    shadowColor: colors.shadow.color,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: colors.shadow.opacity,
-    shadowRadius: colors.shadow.radius,
-    elevation: colors.shadow.elevation,
-  },
-  sectionTitle: {
-    fontFamily: typography.sansSemiBold,
-    fontSize: 16,
-    color: colors.text.primary,
-    marginBottom: spacing.lg,
-  },
-  infoGrid: {
-    gap: spacing.lg,
-  },
-  infoItem: {
-    gap: spacing.xs,
-  },
-  infoLabel: {
-    fontFamily: typography.sansMedium,
-    fontSize: 12,
-    color: colors.text.muted,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-  },
-  infoValue: {
-    fontFamily: typography.sansSemiBold,
-    fontSize: 15,
-    color: colors.text.primary,
-  },
-  editHoursBtn: {
-    marginTop: spacing.lg,
-    paddingVertical: spacing.md,
-    backgroundColor: colors.primaryLight,
+  storeIcon: {
+    width: 56,
+    height: 56,
     borderRadius: radius.lg,
+    backgroundColor: colors.primaryLight,
+    borderWidth: 1,
+    borderColor: colors.primaryBorder,
+    justifyContent: 'center',
     alignItems: 'center',
-    borderWidth: 1,
-    borderColor: colors.primaryLight,
   },
-  editHoursBtnText: {
-    fontFamily: typography.sansSemiBold,
-    fontSize: 15,
-    color: colors.primary.DEFAULT,
+  headerInfo: {
+    flex: 1,
+    gap: 6,
   },
-  statsCard: {
-    backgroundColor: colors.surface.DEFAULT,
-    borderWidth: 1,
-    borderColor: colors.border.default,
-    borderRadius: radius['2xl'],
-    shadowColor: colors.shadow.color,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: colors.shadow.opacity,
-    shadowRadius: colors.shadow.radius,
-    elevation: colors.shadow.elevation,
+  businessName: {
+    fontFamily: typography.sansBold,
+    fontSize: 19,
+    color: colors.text.primary,
   },
-  statsGrid: {
+  badgeRow: {
     flexDirection: 'row',
   },
-  statItem: {
+  statsCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.surface.DEFAULT,
+    borderWidth: 1,
+    borderColor: colors.border.default,
+    borderRadius: radius.xl,
+    paddingVertical: 14,
+  },
+  statCell: {
     flex: 1,
     alignItems: 'center',
+    gap: 2,
   },
   statValue: {
     fontFamily: typography.sansBold,
-    fontSize: 24,
+    fontSize: 18,
     color: colors.text.primary,
-    marginBottom: spacing.xs,
+    fontVariant: ['tabular-nums'],
   },
   statLabel: {
-    fontFamily: typography.sans,
-    fontSize: 13,
-    color: colors.text.muted,
+    fontFamily: typography.sansMedium,
+    fontSize: 11,
+    textTransform: 'uppercase',
+    color: colors.text.tertiary,
   },
   statDivider: {
     width: 1,
-    height: 40,
+    height: 28,
     backgroundColor: colors.border.default,
   },
-  footer: {
-    alignItems: 'center',
-    paddingTop: spacing.lg,
+  infoCard: {
+    gap: spacing.md,
   },
-  versionText: {
-    fontFamily: typography.sans,
-    fontSize: 12,
-    color: colors.text.muted,
+  sectionTitle: {
+    fontFamily: typography.sansBold,
+    fontSize: 15,
+    color: colors.text.primary,
+  },
+  infoItem: {
+    gap: 3,
+  },
+  infoLabel: {
+    fontFamily: typography.sansSemiBold,
+    fontSize: 11,
+    letterSpacing: 0.6,
+    color: colors.text.tertiary,
+  },
+  infoValue: {
+    fontFamily: typography.sansMedium,
+    fontSize: 14,
+    color: colors.text.primary,
+  },
+  actionsBlock: {
+    gap: spacing.sm,
   },
 });

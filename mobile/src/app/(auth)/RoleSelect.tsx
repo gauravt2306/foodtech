@@ -1,11 +1,16 @@
-'use client';
-
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
 import { useAuthStore } from '@/store/authStore';
-import { Card } from '@/components/ui/Card';
 import { ROLES, UserRole } from '@/constants/roles';
-import { colors, spacing, radius, typography } from '@/constants/colors';
+import { colors, spacing, radius, shadows, typography } from '@/constants/colors';
+
+const ROLE_ICONS: Record<UserRole, keyof typeof Ionicons.glyphMap> = {
+  employee: 'person-outline',
+  vendor: 'storefront-outline',
+  superadmin: 'shield-checkmark-outline',
+};
 
 export default function RoleSelectScreen() {
   const router = useRouter();
@@ -14,53 +19,49 @@ export default function RoleSelectScreen() {
   const handleRoleSelect = (role: UserRole) => {
     switch (role) {
       case 'employee':
-        router.replace('/employee');
+        router.replace('/employee/(tabs)/home');
         break;
       case 'vendor':
-        router.replace('/vendor');
+        router.replace('/vendor/dashboard');
         break;
       case 'superadmin':
-        router.replace('/superadmin');
+        router.replace('/superadmin/dashboard');
         break;
     }
   };
 
   return (
-    <View style={styles.container}>
+    <SafeAreaView style={styles.container}>
       <View style={styles.content}>
         <View style={styles.logoContainer}>
-          <Text style={styles.logo}>🍛</Text>
+          <Ionicons name="restaurant" size={28} color={colors.primary.foreground} />
         </View>
-        <Text style={styles.title}>FoodTech</Text>
+        <Text style={styles.title}>Select Workspace</Text>
         <Text style={styles.subtitle}>
-          Welcome, {user?.name || 'User'}!
-        </Text>
-        <Text style={styles.instruction}>
-          Select your role to continue
+          Signed in as {user?.name || 'User'}
         </Text>
 
         <View style={styles.roleGrid}>
-          {ROLES
-            .filter(r => r.value !== 'superadmin' || user?.role === 'superadmin')
-            .map((role) => (
-              <TouchableOpacity
-                key={role.value}
-                style={styles.roleCard}
-                onPress={() => handleRoleSelect(role.value)}
-                activeOpacity={0.85}
-              >
-                <View style={styles.roleIcon}>
-                  <Text style={styles.roleEmoji}>
-                    {role.value === 'employee' ? '👤' : role.value === 'vendor' ? '🏪' : '👑'}
-                  </Text>
-                </View>
+          {ROLES.filter(r => r.value !== 'superadmin' || user?.role === 'superadmin').map((role) => (
+            <TouchableOpacity
+              key={role.value}
+              style={styles.roleCard}
+              onPress={() => handleRoleSelect(role.value)}
+              activeOpacity={0.85}
+            >
+              <View style={styles.roleIcon}>
+                <Ionicons name={ROLE_ICONS[role.value]} size={22} color={colors.primary.DEFAULT} />
+              </View>
+              <View style={styles.roleInfo}>
                 <Text style={styles.roleName}>{role.label}</Text>
                 <Text style={styles.roleDesc}>{role.description}</Text>
-              </TouchableOpacity>
-            ))}
+              </View>
+              <Ionicons name="chevron-forward" size={18} color={colors.text.muted} />
+            </TouchableOpacity>
+          ))}
         </View>
       </View>
-    </View>
+    </SafeAreaView>
   );
 }
 
@@ -68,93 +69,73 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: colors.background.primary,
-    padding: spacing.xl,
+    padding: spacing.lg,
     justifyContent: 'center',
   },
   content: {
     alignItems: 'center',
     width: '100%',
-    maxWidth: 400,
+    maxWidth: 420,
     alignSelf: 'center',
   },
   logoContainer: {
-    width: 100,
-    height: 100,
-    borderRadius: radius['2xl'],
-    backgroundColor: colors.primaryLight,
+    width: 56,
+    height: 56,
+    borderRadius: radius.xl,
+    backgroundColor: colors.primary.DEFAULT,
     justifyContent: 'center',
     alignItems: 'center',
-    marginBottom: 24,
-    shadowColor: colors.primary.DEFAULT,
-    shadowOffset: { width: 0, height: 12 },
-    shadowOpacity: 0.4,
-    shadowRadius: 24,
-    elevation: 12,
-  },
-  logo: {
-    fontSize: 50,
+    marginBottom: spacing.md,
   },
   title: {
     fontFamily: typography.sansBold,
-    fontSize: 32,
-    fontWeight: '800',
+    fontSize: 24,
     color: colors.text.primary,
-    marginBottom: 8,
-    textAlign: 'center',
+    marginBottom: 4,
   },
   subtitle: {
     fontFamily: typography.sans,
-    fontSize: 18,
-    color: colors.text.muted,
-    marginBottom: 8,
-    textAlign: 'center',
-  },
-  instruction: {
-    fontFamily: typography.sans,
-    fontSize: 16,
-    color: colors.text.muted,
-    marginBottom: 32,
-    textAlign: 'center',
+    fontSize: 14,
+    color: colors.text.secondary,
+    marginBottom: spacing.xl,
   },
   roleGrid: {
     width: '100%',
-    gap: spacing.lg,
+    gap: spacing.md,
   },
   roleCard: {
-    padding: spacing.xl,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
     backgroundColor: colors.surface.DEFAULT,
-    borderRadius: radius['2xl'],
     borderWidth: 1,
     borderColor: colors.border.default,
-    alignItems: 'center',
-    gap: spacing.lg,
-    shadowColor: colors.shadow.color,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: colors.shadow.opacity,
-    shadowRadius: colors.shadow.radius,
-    elevation: colors.shadow.elevation,
+    borderRadius: radius.xl,
+    padding: spacing.md,
+    ...shadows.sm,
   },
   roleIcon: {
-    width: 72,
-    height: 72,
-    borderRadius: radius.xl,
+    width: 44,
+    height: 44,
+    borderRadius: radius.md,
     backgroundColor: colors.primaryLight,
+    borderWidth: 1,
+    borderColor: colors.primaryBorder,
     justifyContent: 'center',
     alignItems: 'center',
   },
-  roleEmoji: {
-    fontSize: 32,
+  roleInfo: {
+    flex: 1,
+    gap: 2,
   },
   roleName: {
-    fontFamily: typography.sansBold,
-    fontSize: 20,
-    fontWeight: '700',
+    fontFamily: typography.sansSemiBold,
+    fontSize: 16,
     color: colors.text.primary,
   },
   roleDesc: {
     fontFamily: typography.sans,
-    fontSize: 14,
-    color: colors.text.muted,
-    textAlign: 'center',
+    fontSize: 13,
+    color: colors.text.tertiary,
   },
 });

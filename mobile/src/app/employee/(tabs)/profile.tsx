@@ -1,192 +1,238 @@
-'use client';
-
-import React from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, Image, ScrollView } from 'react-native';
+import React, { useState } from 'react';
+import {
+  View,
+  Text,
+  TouchableOpacity,
+  StyleSheet,
+  Image,
+  ScrollView,
+  Alert,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useAuthStore } from '@/store/authStore';
-import { Card } from '@/components/ui/Card';
-import { Button } from '@/components/ui/Button';
-import { formatCurrency } from '@/utils/formatters';
 import { useRouter } from 'expo-router';
-import { Alert } from 'react-native';
-import { AppHeader } from '@/components/ui/AppHeader';
-import { CTAButton } from '@/components/ui/CTAButton';
 import { Ionicons } from '@expo/vector-icons';
+import { useAuthStore } from '@/store/authStore';
+import { authApi } from '@/services/auth';
+import { AppHeader } from '@/components/ui/AppHeader';
+import { Card } from '@/components/ui/Card';
+import { Modal } from '@/components/ui/Modal';
+import { Input } from '@/components/ui/Input';
+import { Button } from '@/components/ui/Button';
+import { useToast } from '@/components/ui/Toast';
 import { colors, spacing, radius, typography } from '@/constants/colors';
 
 export default function ProfileScreen() {
   const { user, logout } = useAuthStore();
   const router = useRouter();
+  const { showToast } = useToast();
+
+  const [showPasswordModal, setShowPasswordModal] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [changingPwd, setChangingPwd] = useState(false);
 
   const handleLogout = () => {
-    Alert.alert(
-      'Sign Out',
-      'Are you sure you want to sign out?',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Sign Out', style: 'destructive', onPress: () => { logout(); router.replace('/(auth)/login'); } },
-      ]
-    );
+    Alert.alert('Sign Out', 'Are you sure you want to sign out of FoodTech?', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Sign Out',
+        style: 'destructive',
+        onPress: async () => {
+          await logout();
+          router.replace('/(auth)/Login');
+        },
+      },
+    ]);
   };
 
-  const handleRoleSwitch = () => {
-    router.push('/(auth)/role-select');
-  };
-
-  const handleEditProfile = () => {
-    // Navigate to edit profile screen
-  };
-
-  const handleOrderHistory = () => {
-    router.push('/employee/orders');
-  };
-
-  const handleSettings = () => {
-    // Navigate to settings
-  };
-
-  const handleHelp = () => {
-    // Navigate to help/support
-  };
-
-  const handleAbout = () => {
-    Alert.alert('FoodTech', 'Version 1.0.0\nCorporate Dining Platform');
-  };
-
-  const roleColors = {
-    employee: { bg: colors.primaryLight, border: colors.primary.DEFAULT, text: colors.primary.DEFAULT, icon: '👤', label: 'Employee' },
-    vendor: { bg: colors.success.bg, border: colors.success.DEFAULT, text: colors.success.DEFAULT, icon: '🏪', label: 'Vendor' },
-    superadmin: { bg: colors.role.superadmin.bg, border: colors.role.superadmin.border, text: colors.role.superadmin.text, icon: '👑', label: 'SuperAdmin' },
+  const handleChangePassword = async () => {
+    if (!currentPassword || newPassword.length < 8) {
+      Alert.alert('Invalid Password', 'Enter your current password and a new password (8+ characters).');
+      return;
+    }
+    setChangingPwd(true);
+    try {
+      await authApi.changePassword(currentPassword, newPassword);
+      setShowPasswordModal(false);
+      setCurrentPassword('');
+      setNewPassword('');
+      showToast('Password updated successfully', 'success');
+    } catch (error: any) {
+      const msg =
+        error?.response?.data?.error?.Message ||
+        error?.response?.data?.errorInfo?.Message ||
+        'Could not update password.';
+      Alert.alert('Error', msg);
+    } finally {
+      setChangingPwd(false);
+    }
   };
 
   const role = user?.role?.toLowerCase() || 'employee';
-  const roleStyle = roleColors[role as keyof typeof roleColors] || roleColors.employee;
+  const roleLabel =
+    role === 'superadmin' ? 'SuperAdmin' : role === 'vendor' ? 'Vendor' : 'Employee';
 
   return (
-    <SafeAreaView style={styles.container}>
-      <AppHeader title="Account" showBack={false} showSearch={false} showProfile={false} />
-      <ScrollView
-        contentContainerStyle={styles.scrollContent}
-        showsVerticalScrollIndicator={false}
-      >
-        {/* Hero Section */}
-        <View style={styles.heroSection}>
-          <View style={styles.heroGradient} />
-          <View style={styles.heroContent}>
-            <View style={styles.avatarContainer}>
-              <Image
-                source={user?.avatarUrl ? { uri: user.avatarUrl } : undefined}
-                style={styles.avatar}
-              />
-              {!user?.avatarUrl && (
-                <Text style={styles.avatarPlaceholder}>👤</Text>
-              )}
-            </View>
-            <Text style={styles.name}>{user?.name || 'User'}</Text>
-            <View style={styles.roleContainer}>
-              <View style={[
-                styles.roleBadge,
-                { backgroundColor: roleStyle.bg, borderColor: roleStyle.border }
-              ]}>
-                <Text style={[styles.roleBadgeText, { color: roleStyle.text }]}>
-                  {roleStyle.icon} {roleStyle.label}
-                </Text>
-              </View>
-            </View>
+    <SafeAreaView style={styles.container} edges={['top']}>
+      <AppHeader title="Account" subtitle="Profile & Preferences" showBack={false} />
+
+      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+        {/* Identity Card */}
+        <Card padding="lg" elevation={1} style={styles.identityCard}>
+          <View style={styles.avatarCircle}>
+            {user?.avatarUrl ? (
+              <Image source={{ uri: user.avatarUrl }} style={styles.avatarImage} />
+            ) : (
+              <Ionicons name="person-outline" size={28} color={colors.primary.DEFAULT} />
+            )}
+          </View>
+          <View style={styles.identityInfo}>
+            <Text style={styles.name}>{user?.name || 'Employee'}</Text>
             <Text style={styles.email}>{user?.email || ''}</Text>
+            <View style={styles.rolePill}>
+              <Ionicons name="shield-checkmark-outline" size={12} color={colors.primary.DEFAULT} />
+              <Text style={styles.roleText}>{roleLabel} Workspace</Text>
+            </View>
           </View>
-        </View>
+        </Card>
 
-        {/* Account Section */}
+        {/* Quick Navigation */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Account</Text>
-          <View style={styles.menuCard}>
-            <TouchableOpacity style={styles.menuItem} onPress={handleOrderHistory} activeOpacity={0.8}>
-              <View style={styles.menuItemLeft}>
-                <View style={styles.menuIconContainer}>
-                  <Ionicons name="bag-handle" size={20} color={colors.primary.DEFAULT} />
+          <Text style={styles.sectionLabel}>DINING & ORDERS</Text>
+          <Card padding="none" elevation={1}>
+            <TouchableOpacity
+              style={styles.menuRow}
+              onPress={() => router.push('/employee/(tabs)/orders')}
+            >
+              <View style={styles.menuLeft}>
+                <View style={styles.iconBox}>
+                  <Ionicons name="receipt-outline" size={18} color={colors.primary.DEFAULT} />
                 </View>
-                <Text style={styles.menuLabel}>Order History</Text>
+                <Text style={styles.menuTitle}>Order History & QR Passes</Text>
               </View>
-              <Ionicons name="chevron-forward" size={20} color={colors.text.tertiary} />
+              <Ionicons name="chevron-forward" size={18} color={colors.text.muted} />
             </TouchableOpacity>
-            <View style={styles.divider} />
-            <TouchableOpacity style={styles.menuItem} onPress={handleSettings} activeOpacity={0.8}>
-              <View style={styles.menuItemLeft}>
-                <View style={styles.menuIconContainer}>
-                  <Ionicons name="settings" size={20} color={colors.text.secondary} />
+
+            <View style={styles.rowDivider} />
+
+            <TouchableOpacity
+              style={styles.menuRow}
+              onPress={() => router.push('/employee/(tabs)/cart')}
+            >
+              <View style={styles.menuLeft}>
+                <View style={styles.iconBox}>
+                  <Ionicons name="bag-handle-outline" size={18} color={colors.primary.DEFAULT} />
                 </View>
-                <Text style={styles.menuLabel}>Settings</Text>
+                <Text style={styles.menuTitle}>Current Meal Bag</Text>
               </View>
-              <Ionicons name="chevron-forward" size={20} color={colors.text.tertiary} />
+              <Ionicons name="chevron-forward" size={18} color={colors.text.muted} />
             </TouchableOpacity>
-            <View style={styles.divider} />
-            <TouchableOpacity style={styles.menuItem} onPress={handleRoleSwitch} activeOpacity={0.8}>
-              <View style={styles.menuItemLeft}>
-                <View style={styles.menuIconContainer}>
-                  <Ionicons name="swap-horizontal" size={20} color={colors.text.secondary} />
-                </View>
-                <Text style={styles.menuLabel}>Switch Role</Text>
-              </View>
-              <Ionicons name="chevron-forward" size={20} color={colors.text.tertiary} />
-            </TouchableOpacity>
-          </View>
+          </Card>
         </View>
 
-        {/* Support Section */}
+        {/* Security & Workspace */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Support</Text>
-          <View style={styles.menuCard}>
-            <TouchableOpacity style={styles.menuItem} onPress={handleHelp} activeOpacity={0.8}>
-              <View style={styles.menuItemLeft}>
-                <View style={styles.menuIconContainer}>
-                  <Ionicons name="help-circle" size={20} color={colors.text.secondary} />
+          <Text style={styles.sectionLabel}>SECURITY & WORKSPACE</Text>
+          <Card padding="none" elevation={1}>
+            <TouchableOpacity
+              style={styles.menuRow}
+              onPress={() => setShowPasswordModal(true)}
+            >
+              <View style={styles.menuLeft}>
+                <View style={styles.iconBox}>
+                  <Ionicons name="key-outline" size={18} color={colors.primary.DEFAULT} />
                 </View>
-                <Text style={styles.menuLabel}>Help & Support</Text>
+                <Text style={styles.menuTitle}>Change Password</Text>
               </View>
-              <Ionicons name="chevron-forward" size={20} color={colors.text.tertiary} />
+              <Ionicons name="chevron-forward" size={18} color={colors.text.muted} />
             </TouchableOpacity>
-            <View style={styles.divider} />
-            <TouchableOpacity style={styles.menuItem} onPress={handleAbout} activeOpacity={0.8}>
-              <View style={styles.menuItemLeft}>
-                <View style={styles.menuIconContainer}>
-                  <Ionicons name="information-circle-outline" size={20} color={colors.text.secondary} />
+
+            <View style={styles.rowDivider} />
+
+            <TouchableOpacity
+              style={styles.menuRow}
+              onPress={() => router.push('/(auth)/RoleSelect')}
+            >
+              <View style={styles.menuLeft}>
+                <View style={styles.iconBox}>
+                  <Ionicons name="swap-horizontal-outline" size={18} color={colors.primary.DEFAULT} />
                 </View>
-                <Text style={styles.menuLabel}>About</Text>
+                <Text style={styles.menuTitle}>Switch Workspace</Text>
               </View>
-              <Ionicons name="chevron-forward" size={20} color={colors.text.tertiary} />
+              <Ionicons name="chevron-forward" size={18} color={colors.text.muted} />
             </TouchableOpacity>
-          </View>
+
+            <View style={styles.rowDivider} />
+
+            <TouchableOpacity
+              style={styles.menuRow}
+              onPress={() =>
+                Alert.alert(
+                  'FoodTech Workplace Dining',
+                  'Version 1.0.0\nNeed help with an order? Visit the cafeteria help desk with your Order Number.'
+                )
+              }
+            >
+              <View style={styles.menuLeft}>
+                <View style={styles.iconBox}>
+                  <Ionicons name="help-circle-outline" size={18} color={colors.primary.DEFAULT} />
+                </View>
+                <Text style={styles.menuTitle}>Campus Dining Support</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color={colors.text.muted} />
+            </TouchableOpacity>
+          </Card>
         </View>
 
-        {/* Edit Profile Button */}
-        <View style={styles.section}>
-          <CTAButton
-            size="md"
-            fullWidth
-            onPress={handleEditProfile}
-            style={styles.editProfileBtn}
-          >
-            Edit Profile
-          </CTAButton>
-        </View>
-
-        {/* Sign Out */}
-        <View style={styles.section}>
-          <CTAButton
-            variant="outline"
-            fullWidth
-            onPress={handleLogout}
-            style={styles.logoutBtn}
-          >
-            Sign Out
-          </CTAButton>
-        </View>
-
-        <View style={styles.versionContainer}>
-          <Text style={styles.versionText}>FoodTech v1.0.0</Text>
-        </View>
+        <Button
+          variant="danger"
+          size="md"
+          fullWidth
+          onPress={handleLogout}
+          leftIcon={<Ionicons name="log-out-outline" size={18} color={colors.error.DEFAULT} />}
+        >
+          Sign Out
+        </Button>
       </ScrollView>
+
+      <Modal visible={showPasswordModal} onClose={() => setShowPasswordModal(false)} size="md">
+        <View style={styles.modalBody}>
+          <Text style={styles.modalTitle}>Change Password</Text>
+          <Input
+            label="Current Password"
+            placeholder="Enter current password"
+            secureTextEntry
+            value={currentPassword}
+            onChangeText={setCurrentPassword}
+          />
+          <Input
+            label="New Password"
+            placeholder="Minimum 8 characters"
+            secureTextEntry
+            value={newPassword}
+            onChangeText={setNewPassword}
+          />
+          <View style={styles.modalActions}>
+            <Button
+              variant="secondary"
+              size="md"
+              onPress={() => setShowPasswordModal(false)}
+              style={{ flex: 1 }}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              size="md"
+              loading={changingPwd}
+              onPress={handleChangePassword}
+              style={{ flex: 1 }}
+            >
+              Update
+            </Button>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -197,155 +243,113 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background.primary,
   },
   scrollContent: {
-    flexGrow: 1,
-    padding: spacing.lg,
-    paddingBottom: 140,
-    gap: spacing.xl,
+    padding: spacing.md,
+    gap: spacing.lg,
+    paddingBottom: spacing['2xl'],
   },
-  heroSection: {
-    position: 'relative',
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.md,
-    paddingBottom: spacing.xl,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border.default,
-  },
-  heroGradient: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: colors.surface.DEFAULT,
-    borderRadius: radius['2xl'],
-    marginHorizontal: spacing.lg,
-    marginTop: spacing.md,
-    marginBottom: spacing.xl,
-  },
-  heroContent: {
-    position: 'relative',
-    zIndex: 1,
+  identityCard: {
+    flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.md,
-    paddingBottom: spacing.xl,
   },
-  avatarContainer: {
-    position: 'relative',
-    width: 100,
-    height: 100,
-    flexShrink: 0,
+  avatarCircle: {
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    backgroundColor: colors.primaryLight,
+    borderWidth: 1,
+    borderColor: colors.primaryBorder,
+    justifyContent: 'center',
+    alignItems: 'center',
+    overflow: 'hidden',
   },
-  avatar: {
-    width: 100,
-    height: 100,
-    borderRadius: radius.full,
-    borderWidth: 3,
-    borderColor: colors.primaryLight,
+  avatarImage: {
+    width: 60,
+    height: 60,
   },
-  avatarPlaceholder: {
-    position: 'absolute',
-    fontSize: 48,
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    textAlign: 'center',
-    textAlignVertical: 'center',
+  identityInfo: {
+    flex: 1,
+    gap: 3,
   },
   name: {
     fontFamily: typography.sansBold,
-    fontSize: 28,
+    fontSize: 18,
     color: colors.text.primary,
-    textAlign: 'center',
-  },
-  roleContainer: {
-    marginTop: spacing.xs,
-  },
-  roleBadge: {
-    alignSelf: 'center',
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs,
-    borderRadius: radius.full,
-    borderWidth: 1,
-  },
-  roleBadgeText: {
-    fontFamily: typography.sansSemiBold,
-    fontSize: 12,
   },
   email: {
     fontFamily: typography.sans,
-    fontSize: 15,
-    color: colors.text.tertiary,
-    textAlign: 'center',
+    fontSize: 13,
+    color: colors.text.secondary,
+  },
+  rolePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 4,
+    backgroundColor: colors.primaryLight,
+    borderWidth: 1,
+    borderColor: colors.primaryBorder,
+    borderRadius: radius.full,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    marginTop: 4,
+  },
+  roleText: {
+    fontFamily: typography.sansSemiBold,
+    fontSize: 11,
+    color: colors.primary.DEFAULT,
   },
   section: {
-    gap: spacing.md,
+    gap: 8,
   },
-  sectionTitle: {
+  sectionLabel: {
     fontFamily: typography.sansSemiBold,
-    fontSize: 12,
+    fontSize: 11,
+    letterSpacing: 0.8,
     color: colors.text.tertiary,
-    textTransform: 'uppercase',
-    letterSpacing: 1,
-    paddingHorizontal: spacing.xs,
+    paddingHorizontal: 4,
   },
-  menuCard: {
-    backgroundColor: colors.surface.DEFAULT,
-    borderWidth: 1,
-    borderColor: colors.border.default,
-    borderRadius: radius['2xl'],
-    overflow: 'hidden',
-    shadowColor: colors.shadow.color,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: colors.shadow.opacity,
-    shadowRadius: colors.shadow.radius,
-    elevation: colors.shadow.elevation,
-  },
-  menuItem: {
+  menuRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     padding: spacing.md,
   },
-  menuItemLeft: {
+  menuLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.md,
+    gap: 12,
   },
-  menuIconContainer: {
-    width: 44,
-    height: 44,
-    borderRadius: radius.xl,
-    backgroundColor: colors.surfaceVariant,
+  iconBox: {
+    width: 34,
+    height: 34,
+    borderRadius: radius.md,
+    backgroundColor: colors.primaryLight,
     justifyContent: 'center',
     alignItems: 'center',
   },
-  menuLabel: {
-    fontFamily: typography.sansMedium,
-    fontSize: 16,
+  menuTitle: {
+    fontFamily: typography.sansSemiBold,
+    fontSize: 14,
     color: colors.text.primary,
   },
-  divider: {
+  rowDivider: {
     height: 1,
-    backgroundColor: colors.border.default,
+    backgroundColor: colors.border.subtle,
     marginHorizontal: spacing.md,
   },
-  editProfileBtn: {
-    marginTop: spacing.sm,
+  modalBody: {
+    padding: spacing.lg,
+    gap: spacing.md,
   },
-  logoutBtn: {
-    marginTop: spacing.sm,
+  modalTitle: {
+    fontFamily: typography.sansBold,
+    fontSize: 18,
+    color: colors.text.primary,
   },
-  versionContainer: {
-    alignItems: 'center',
-    paddingTop: spacing.xl,
-    paddingBottom: spacing.md,
-  },
-  versionText: {
-    fontFamily: typography.sans,
-    fontSize: 12,
-    color: colors.text.tertiary,
+  modalActions: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+    marginTop: 4,
   },
 });

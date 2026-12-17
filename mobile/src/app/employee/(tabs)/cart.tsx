@@ -1,192 +1,150 @@
-'use client';
-
 import React from 'react';
-import { View, Text, FlatList, TouchableOpacity, StyleSheet, KeyboardAvoidingView, Platform, Image, SafeAreaView, Alert } from 'react-native';
-import { useCartStore } from '@/store/cartStore';
-import { employeeApi, CreateOrderInput } from '@/services/employee';
-import { Badge } from '@/components/ui/Badge';
-import { formatCurrency } from '@/utils/formatters';
+import { View, Text, FlatList, TouchableOpacity, StyleSheet, Image, Alert } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import { useMutation } from '@tanstack/react-query';
+import { Ionicons } from '@expo/vector-icons';
+import { useCartStore } from '@/store/cartStore';
+import { formatCurrency } from '@/utils/formatters';
 import { AppHeader } from '@/components/ui/AppHeader';
 import { QuantitySelector } from '@/components/ui/QuantitySelector';
 import { CTAButton } from '@/components/ui/CTAButton';
-import { colors, spacing, radius, typography } from '@/constants/colors';
-import { Ionicons } from '@expo/vector-icons';
+import { DietaryIndicator } from '@/components/ui/DietaryIndicator';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { colors, spacing, radius, shadows, typography } from '@/constants/colors';
 
 export default function CartScreen() {
   const router = useRouter();
-  const items = useCartStore(state => state.items);
-  const subtotal = useCartStore(state => state.subtotal);
-  const tax = useCartStore(state => state.tax);
-  const total = useCartStore(state => state.total);
-  const clearCart = useCartStore(state => state.clearCart);
-  const updateQuantity = useCartStore(state => state.updateQuantity);
-  const removeItem = useCartStore(state => state.removeItem);
+  const items = useCartStore((state) => state.items);
+  const subtotal = useCartStore((state) => state.subtotal);
+  const tax = useCartStore((state) => state.tax);
+  const total = useCartStore((state) => state.total);
+  const clearCart = useCartStore((state) => state.clearCart);
+  const updateQuantity = useCartStore((state) => state.updateQuantity);
+  const removeItem = useCartStore((state) => state.removeItem);
 
-  const checkoutMutation = useMutation({
-    mutationFn: (data: CreateOrderInput) =>
-      employeeApi.createOrder(data),
-    onSuccess: (order) => {
-      // employeeApi.createOrder returns the unwrapped CreateOrderResponse directly
-      clearCart();
-      router.push(`/employee/order-detail?id=${order.orderId}`);
-    },
-    onError: (error: any) => {
-      Alert.alert('Checkout Failed', error.response?.data?.error?.message || error.message || 'Failed to create order. Please try again.');
-    },
-  });
-
-  const handleCheckout = () => {
-    if (items.length === 0) return;
-    const vendorId = items[0].vendorId;
-    const pickupTime = new Date(Date.now() + 5 * 60 * 1000).toISOString();
-    checkoutMutation.mutate({
-      vendorId,
-      items: items.map(item => ({ menuItemId: item.menuItemId, quantity: item.quantity })),
-      paymentMethod: 'Upi', // Backend enum expects capitalized 'Upi'/'Cash'
-      pickupTime,
-      specialInstructions: '',
-    });
+  const handleClearBag = () => {
+    Alert.alert('Clear Bag', 'Remove all items from your bag?', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Clear', style: 'destructive', onPress: clearCart },
+    ]);
   };
-
-  const renderItem = ({ item }: { item: typeof items[0] }) => (
-    <View style={styles.cartItem} key={item.id}>
-      <View style={styles.itemImageContainer}>
-        {item.imageUrl ? (
-          <Image source={{ uri: item.imageUrl }} style={styles.itemImage} />
-        ) : (
-          <View style={[styles.itemImage, styles.placeholderImage]}>
-            <Text style={styles.placeholderText}>🍛</Text>
-          </View>
-        )}
-        <Badge variant={item.dietType === 'veg' ? 'veg' : item.dietType === 'non-veg' ? 'nonveg' : item.dietType === 'vegan' ? 'vegan' : 'gf'} size="sm" style={styles.dietBadge}>
-          {item.dietType === 'veg' ? 'VEG' : item.dietType === 'non-veg' ? 'NON-VEG' : item.dietType.toUpperCase()}
-        </Badge>
-      </View>
-      <View style={styles.itemDetails}>
-        <Text style={styles.itemName} numberOfLines={1}>{item.name}</Text>
-        <Text style={styles.itemPrice}>{formatCurrency(item.price)}</Text>
-      </View>
-      <View style={styles.quantitySection}>
-        <QuantitySelector
-          value={item.quantity}
-          onIncrement={() => updateQuantity(item.id, item.quantity + 1)}
-          onDecrement={() => updateQuantity(item.id, item.quantity - 1)}
-          min={1}
-          max={10}
-          size="sm"
-        />
-        <TouchableOpacity
-          style={styles.removeBtn}
-          onPress={() => removeItem(item.id)}
-          activeOpacity={0.7}
-          accessibilityLabel="Remove item"
-        >
-          <Ionicons name="trash-bin" size={18} color={colors.status.cancelled} />
-        </TouchableOpacity>
-      </View>
-      <View style={styles.itemTotal}>
-        <Text style={styles.itemTotalLabel}>Total</Text>
-        <Text style={styles.itemTotalValue}>{formatCurrency(item.price * item.quantity)}</Text>
-      </View>
-    </View>
-  );
 
   if (items.length === 0) {
     return (
-      <SafeAreaView style={styles.container}>
-        <AppHeader title="Your Bag" showBack={false} showSearch={false} />
-        <View style={styles.emptyContainer}>
-          <View style={styles.emptyContent}>
-            <View style={styles.emptyIconWrapper}>
-              <Text style={styles.emptyIcon}>🛍️</Text>
-            </View>
-            <Text style={styles.emptyTitle}>Your bag is empty</Text>
-            <Text style={styles.emptySubtext}>Explore restaurants and add items to get started</Text>
-            <CTAButton onPress={() => router.replace('/employee/(tabs)/home')}>
-              Explore Restaurants
-            </CTAButton>
-          </View>
+      <SafeAreaView style={styles.container} edges={['top']}>
+        <AppHeader title="Your Bag" subtitle="Order Review" showBack={false} />
+        <View style={styles.emptyWrap}>
+          <EmptyState
+            icon="bag-handle-outline"
+            title="Your bag is empty"
+            subtitle="Explore campus kitchens and add meals for quick counter pickup."
+            actionLabel="Browse Kitchens"
+            onAction={() => router.replace('/employee/(tabs)/home')}
+          />
         </View>
       </SafeAreaView>
     );
   }
 
   return (
-    <SafeAreaView style={styles.container}>
-      <AppHeader title="Your Bag" showBack={false} showSearch={false} />
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        style={styles.keyboardView}
-        keyboardVerticalOffset={0}
-      >
-        <View style={styles.contentContainer}>
-          <FlatList
-            data={items}
-            renderItem={renderItem}
-            keyExtractor={item => item.id}
-            ListEmptyComponent={undefined}
-            contentContainerStyle={styles.list}
-            showsVerticalScrollIndicator={false}
-          />
-          {/* Footer - Sticky at bottom */}
-          <View style={styles.footer}>
-            <View style={styles.summaryCard}>
-              <View style={styles.summaryHeader}>
-                <Text style={styles.summaryTitle}>Order Summary</Text>
-                <Text style={styles.summarySubtitle}>{items.length} items from {new Set(items.map(i => i.vendorId)).size} restaurant</Text>
+    <SafeAreaView style={styles.container} edges={['top']}>
+      <AppHeader
+        title="Your Bag"
+        subtitle={`${items.reduce((sum, i) => sum + i.quantity, 0)} items`}
+        showBack={false}
+        rightElement={
+          <TouchableOpacity onPress={handleClearBag} style={styles.clearAction}>
+            <Text style={styles.clearActionText}>Clear</Text>
+          </TouchableOpacity>
+        }
+      />
+
+      <FlatList
+        data={items}
+        keyExtractor={(item) => item.id}
+        contentContainerStyle={styles.listContent}
+        showsVerticalScrollIndicator={false}
+        renderItem={({ item }) => (
+          <View style={styles.cartItem}>
+            {item.imageUrl ? (
+              <Image source={{ uri: item.imageUrl }} style={styles.itemImage} />
+            ) : (
+              <View style={styles.placeholderImage}>
+                <Ionicons name="fast-food-outline" size={20} color={colors.primary.DEFAULT} />
               </View>
+            )}
 
-              <View style={styles.summaryRow}>
-                <Text style={styles.summaryLabel}>Subtotal</Text>
-                <Text style={styles.summaryValue}>{formatCurrency(subtotal)}</Text>
-              </View>
+            <View style={styles.itemDetails}>
+              <DietaryIndicator dietType={item.dietType} showLabel={false} />
+              <Text style={styles.itemName} numberOfLines={1}>
+                {item.name}
+              </Text>
+              <Text style={styles.itemPrice}>
+                {formatCurrency(item.price)} × {item.quantity} ={' '}
+                <Text style={styles.itemLineTotal}>{formatCurrency(item.price * item.quantity)}</Text>
+              </Text>
+            </View>
 
-              <View style={styles.summaryRow}>
-                <Text style={styles.summaryLabel}>GST (5%)</Text>
-                <Text style={styles.summaryValue}>{formatCurrency(tax)}</Text>
-              </View>
-
-              <View style={styles.divider} />
-
-              <View style={styles.summaryRow}>
-                <Text style={[styles.summaryLabel, styles.totalLabel]}>Total</Text>
-                <Text style={[styles.summaryValue, styles.totalValue]}>{formatCurrency(total)}</Text>
-              </View>
-
-              <View style={styles.pickupNoteContainer}>
-                <Ionicons name="checkmark-circle" size={16} color={colors.success.DEFAULT} style={styles.pickupNoteIcon} />
-                <Text style={styles.pickupNote}>Pickup from counter • No delivery fee</Text>
-              </View>
-
-              {items.length > 0 && (
-                <CTAButton
-                  variant="outline"
-                  size="sm"
-                  fullWidth
-                  onPress={clearCart}
-                  disabled={checkoutMutation.isPending}
-                  style={styles.clearCartBtn}
-                >
-                  Clear Bag
-                </CTAButton>
-              )}
-
-              <CTAButton
-                size="lg"
-                fullWidth
-                loading={checkoutMutation.isPending}
-                onPress={handleCheckout}
-                style={styles.checkoutBtn}
+            <View style={styles.itemControls}>
+              <QuantitySelector
+                size="sm"
+                value={item.quantity}
+                min={0}
+                onIncrement={() => updateQuantity(item.id, item.quantity + 1)}
+                onDecrement={() => updateQuantity(item.id, item.quantity - 1)}
+              />
+              <TouchableOpacity
+                onPress={() => removeItem(item.id)}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               >
-                Proceed to Checkout • {formatCurrency(total)}
-              </CTAButton>
-              <Text style={styles.secureText}>🔒 Secure checkout via UPI or Cash on Pickup</Text>
+                <Ionicons name="trash-outline" size={16} color={colors.error.DEFAULT} />
+              </TouchableOpacity>
             </View>
           </View>
-        </View>
-      </KeyboardAvoidingView>
+        )}
+        ListFooterComponent={
+          <View style={styles.summaryCard}>
+            <Text style={styles.summaryTitle}>Bill Summary</Text>
+
+            <View style={styles.summaryRow}>
+              <Text style={styles.summaryLabel}>Item Subtotal</Text>
+              <Text style={styles.summaryValue}>{formatCurrency(subtotal)}</Text>
+            </View>
+            <View style={styles.summaryRow}>
+              <Text style={styles.summaryLabel}>GST (5%)</Text>
+              <Text style={styles.summaryValue}>{formatCurrency(tax)}</Text>
+            </View>
+            <View style={styles.summaryRow}>
+              <Text style={styles.summaryLabel}>Counter Pickup Fee</Text>
+              <Text style={styles.freeValue}>FREE</Text>
+            </View>
+
+            <View style={styles.divider} />
+
+            <View style={styles.summaryRow}>
+              <Text style={styles.totalLabel}>Total Payable</Text>
+              <Text style={styles.totalValue}>{formatCurrency(total)}</Text>
+            </View>
+
+            <View style={styles.pickupNotice}>
+              <Ionicons name="shield-checkmark-outline" size={15} color={colors.primary.DEFAULT} />
+              <Text style={styles.pickupNoticeText}>
+                You will receive a counter QR pickup pass after placing the order
+              </Text>
+            </View>
+
+            <CTAButton
+              size="lg"
+              fullWidth
+              onPress={() => router.push('/employee/checkout')}
+              rightIcon={<Ionicons name="arrow-forward" size={18} color={colors.primary.foreground} />}
+              style={styles.checkoutBtn}
+            >
+              Proceed to Checkout • {formatCurrency(total)}
+            </CTAButton>
+          </View>
+        }
+      />
     </SafeAreaView>
   );
 }
@@ -196,72 +154,55 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: colors.background.primary,
   },
-  keyboardView: {
+  emptyWrap: {
     flex: 1,
+    justifyContent: 'center',
   },
-  contentContainer: {
-    flex: 1,
-    flexDirection: 'column',
+  clearAction: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: radius.sm,
+    backgroundColor: colors.error.bg,
   },
-  list: {
-    flex: 1,
-    padding: spacing.lg,
-    gap: spacing.md,
+  clearActionText: {
+    fontFamily: typography.sansSemiBold,
+    fontSize: 12,
+    color: colors.error.DEFAULT,
   },
-  footer: {
-    padding: spacing.lg,
-    paddingBottom: spacing.lg + 20, // Safe area
-    backgroundColor: colors.background.primary,
-    borderTopWidth: 1,
-    borderTopColor: colors.border.default,
+  listContent: {
+    padding: spacing.md,
+    paddingBottom: spacing['2xl'],
+    gap: spacing.sm + 2,
   },
   cartItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
     backgroundColor: colors.surface.DEFAULT,
-    borderRadius: radius['2xl'],
     borderWidth: 1,
     borderColor: colors.border.default,
-    padding: spacing.md,
-    flexDirection: 'row',
-    gap: spacing.md,
-    shadowColor: colors.shadow.color,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: colors.shadow.opacity,
-    shadowRadius: colors.shadow.radius,
-    elevation: colors.shadow.elevation,
-  },
-  itemImageContainer: {
-    position: 'relative',
-    width: 64,
-    height: 64,
     borderRadius: radius.xl,
-    overflow: 'hidden',
-    flexShrink: 0,
+    padding: spacing.md,
+    gap: spacing.sm + 4,
+    ...shadows.xs,
   },
   itemImage: {
-    width: '100%',
-    height: '100%',
-    overflow: 'hidden',
+    width: 56,
+    height: 56,
+    borderRadius: radius.md,
   },
   placeholderImage: {
-    backgroundColor: colors.surfaceVariant,
+    width: 56,
+    height: 56,
+    borderRadius: radius.md,
+    backgroundColor: colors.primaryLight,
+    borderWidth: 1,
+    borderColor: colors.primaryBorder,
     justifyContent: 'center',
     alignItems: 'center',
   },
-  placeholderText: {
-    fontSize: 24,
-  },
-  dietBadge: {
-    position: 'absolute',
-    top: spacing.sm,
-    left: spacing.sm,
-    zIndex: 1,
-  },
   itemDetails: {
     flex: 1,
-    justifyContent: 'center',
-    gap: spacing.xs,
-    minWidth: 0,
-    paddingRight: spacing.sm,
+    gap: 3,
   },
   itemName: {
     fontFamily: typography.sansSemiBold,
@@ -269,174 +210,88 @@ const styles = StyleSheet.create({
     color: colors.text.primary,
   },
   itemPrice: {
-    fontFamily: typography.sansBold,
-    fontSize: 16,
+    fontFamily: typography.sans,
+    fontSize: 12,
+    color: colors.text.secondary,
+    fontVariant: ['tabular-nums'],
+  },
+  itemLineTotal: {
+    fontFamily: typography.sansSemiBold,
     color: colors.text.primary,
   },
-  quantitySection: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    marginTop: spacing.xs,
-    flexWrap: 'wrap',
-  },
-  removeBtn: {
-    marginLeft: spacing.sm,
-    width: 32,
-    height: 32,
-    borderRadius: radius.full,
-    backgroundColor: colors.error.bg,
-    borderWidth: 1,
-    borderColor: colors.error.border,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  itemTotal: {
+  itemControls: {
     alignItems: 'flex-end',
-    justifyContent: 'center',
-    minWidth: 70,
-    flexShrink: 0,
-  },
-  itemTotalLabel: {
-    fontFamily: typography.sansMedium,
-    fontSize: 11,
-    color: colors.text.tertiary,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-  },
-  itemTotalValue: {
-    fontFamily: typography.sansBold,
-    fontSize: 16,
-    color: colors.text.primary,
+    gap: 8,
   },
   summaryCard: {
+    marginTop: spacing.sm,
     backgroundColor: colors.surface.DEFAULT,
-    borderRadius: radius['2xl'],
     borderWidth: 1,
     borderColor: colors.border.default,
-    padding: spacing.lg,
-    shadowColor: colors.shadow.color,
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: colors.shadow.opacity,
-    shadowRadius: colors.shadow.radius,
-    elevation: colors.shadow.elevation,
-  },
-  summaryHeader: {
-    gap: spacing.xs,
-    marginBottom: spacing.lg,
-    paddingBottom: spacing.md,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border.default,
+    borderRadius: radius.xl,
+    padding: spacing.md,
+    gap: 10,
+    ...shadows.xs,
   },
   summaryTitle: {
     fontFamily: typography.sansBold,
-    fontSize: 20,
+    fontSize: 16,
     color: colors.text.primary,
-  },
-  summarySubtitle: {
-    fontFamily: typography.sans,
-    fontSize: 13,
-    color: colors.text.tertiary,
+    marginBottom: 2,
   },
   summaryRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingVertical: spacing.sm,
   },
   summaryLabel: {
-    fontFamily: typography.sansMedium,
-    fontSize: 15,
+    fontFamily: typography.sans,
+    fontSize: 14,
     color: colors.text.secondary,
   },
   summaryValue: {
     fontFamily: typography.sansSemiBold,
-    fontSize: 15,
+    fontSize: 14,
     color: colors.text.primary,
+    fontVariant: ['tabular-nums'],
+  },
+  freeValue: {
+    fontFamily: typography.sansSemiBold,
+    fontSize: 13,
+    color: colors.success.DEFAULT,
   },
   divider: {
     height: 1,
     backgroundColor: colors.border.default,
-    marginVertical: spacing.md,
+    marginVertical: 4,
   },
   totalLabel: {
     fontFamily: typography.sansBold,
-    fontSize: 20,
+    fontSize: 16,
     color: colors.text.primary,
   },
   totalValue: {
     fontFamily: typography.sansBold,
-    fontSize: 20,
+    fontSize: 18,
     color: colors.primary.DEFAULT,
+    fontVariant: ['tabular-nums'],
   },
-  pickupNoteContainer: {
+  pickupNotice: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: spacing.sm,
-    marginTop: spacing.md,
-    paddingTop: spacing.md,
-    borderTopWidth: 1,
-    borderTopColor: colors.border.default,
+    gap: 8,
+    backgroundColor: colors.primaryLight,
+    borderRadius: radius.md,
+    padding: 10,
+    marginTop: 4,
   },
-  pickupNoteIcon: {
-    marginTop: 1,
-  },
-  pickupNote: {
+  pickupNoticeText: {
+    flex: 1,
     fontFamily: typography.sans,
     fontSize: 12,
-    color: colors.success.DEFAULT,
-    textAlign: 'center',
-  },
-  clearCartBtn: {
-    marginTop: spacing.md,
-    marginBottom: spacing.sm,
+    color: colors.primary.dark,
   },
   checkoutBtn: {
-    marginTop: spacing.sm,
-  },
-  secureText: {
-    fontFamily: typography.sans,
-    fontSize: 12,
-    color: colors.text.tertiary,
-    textAlign: 'center',
-    marginTop: spacing.md,
-  },
-  emptyContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: spacing['3xl'],
-  },
-  emptyContent: {
-    alignItems: 'center',
-    gap: spacing.lg,
-    maxWidth: 280,
-  },
-  emptyIconWrapper: {
-    width: 80,
-    height: 80,
-    borderRadius: radius.full,
-    backgroundColor: colors.surface.DEFAULT,
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: colors.border.default,
-  },
-  emptyIcon: {
-    fontSize: 36,
-  },
-  emptyTitle: {
-    fontFamily: typography.sansBold,
-    fontSize: 24,
-    color: colors.text.primary,
-    textAlign: 'center',
-  },
-  emptySubtext: {
-    fontFamily: typography.sans,
-    fontSize: 15,
-    color: colors.text.tertiary,
-    textAlign: 'center',
-    lineHeight: 22,
+    marginTop: 6,
   },
 });

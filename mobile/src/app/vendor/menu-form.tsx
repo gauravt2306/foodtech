@@ -1,46 +1,72 @@
-'use client';
-
 import React from 'react';
-import { View, Text, ScrollView, KeyboardAvoidingView, Platform, StyleSheet, TouchableOpacity, Alert } from 'react-native';
-import { useForm } from 'react-hook-form';
+import {
+  View,
+  Text,
+  ScrollView,
+  KeyboardAvoidingView,
+  Platform,
+  StyleSheet,
+  TouchableOpacity,
+  Switch,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useForm, Controller } from 'react-hook-form';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { vendorApi } from '@/services/vendor';
+import { AppHeader } from '@/components/ui/AppHeader';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Card } from '@/components/ui/Card';
 import { LoadingOverlay } from '@/components/ui/LoadingOverlay';
-import { Ionicons } from '@expo/vector-icons';
 import { colors, spacing, radius, typography } from '@/constants/colors';
 
 interface MenuItemForm {
   name: string;
   description: string;
   price: string;
-  category: string;
-  dietType: string;
+  category: 'breakfast' | 'lunch' | 'snacks' | 'beverages' | 'dinner';
+  dietType: 'veg' | 'non-veg' | 'vegan' | 'gluten-free';
   prepTimeMinutes: string;
   imageUrl: string;
   tags: string;
   isAvailable: boolean;
 }
 
-const CATEGORIES = ['breakfast', 'lunch', 'snacks', 'beverages', 'dinner'];
-const DIET_TYPES = ['veg', 'non-veg', 'vegan', 'gluten-free'];
+const CATEGORIES: { key: MenuItemForm['category']; label: string }[] = [
+  { key: 'breakfast', label: 'Breakfast' },
+  { key: 'lunch', label: 'Lunch' },
+  { key: 'snacks', label: 'Snacks' },
+  { key: 'beverages', label: 'Beverages' },
+  { key: 'dinner', label: 'Dinner' },
+];
 
-const CATEGORY_LABELS: Record<string, string> = {
-  breakfast: 'Breakfast',
-  lunch: 'Lunch',
-  snacks: 'Snacks',
-  beverages: 'Beverages',
-  dinner: 'Dinner',
+const DIET_TYPES: { key: MenuItemForm['dietType']; label: string }[] = [
+  { key: 'veg', label: 'Veg' },
+  { key: 'non-veg', label: 'Non-Veg' },
+  { key: 'vegan', label: 'Vegan' },
+  { key: 'gluten-free', label: 'Gluten-Free' },
+];
+
+const toApiDietType = (diet: MenuItemForm['dietType']): any => {
+  switch (diet) {
+    case 'non-veg':
+      return 'NonVeg';
+    case 'gluten-free':
+      return 'GlutenFree';
+    case 'vegan':
+      return 'Vegan';
+    default:
+      return 'Veg';
+  }
 };
 
-const DIET_LABELS: Record<string, string> = {
-  veg: 'Vegetarian',
-  'non-veg': 'Non-Vegetarian',
-  vegan: 'Vegan',
-  'gluten-free': 'Gluten-Free',
+const fromApiDietType = (diet?: string): MenuItemForm['dietType'] => {
+  const norm = (diet || '').toLowerCase().replace(/-/g, '');
+  if (norm === 'nonveg') return 'non-veg';
+  if (norm === 'glutenfree') return 'gluten-free';
+  if (norm === 'vegan') return 'vegan';
+  return 'veg';
 };
 
 export default function MenuFormScreen() {
@@ -57,13 +83,10 @@ export default function MenuFormScreen() {
   });
 
   const [error, setError] = React.useState<string | null>(null);
-  const [submitting, setSubmitting] = React.useState(false);
 
   const {
-    register,
+    control,
     handleSubmit,
-    watch,
-    setValue,
     formState: { errors },
     reset,
   } = useForm<MenuItemForm>({
@@ -81,387 +104,398 @@ export default function MenuFormScreen() {
   });
 
   React.useEffect(() => {
-    if (isEditing && existingItem?.data?.data) {
-      const item = existingItem.data.data;
+    const raw = (existingItem as any)?.data?.data ?? (existingItem as any)?.data ?? existingItem;
+    if (isEditing && raw && raw.name) {
       reset({
-        name: item.name,
-        description: item.description,
-        price: String(item.price / 100),
-        category: item.category,
-        dietType: item.dietType,
-        prepTimeMinutes: String(item.prepTimeMinutes),
-        imageUrl: item.imageUrl || '',
-        tags: item.tags?.join(', ') || '',
-        isAvailable: item.isAvailable,
+        name: raw.name,
+        description: raw.description || '',
+        price: String((raw.price || 0) / 100),
+        category: (raw.category?.toLowerCase() || 'lunch') as MenuItemForm['category'],
+        dietType: fromApiDietType(raw.dietType),
+        prepTimeMinutes: String(raw.prepTimeMinutes || 15),
+        imageUrl: raw.imageUrl || '',
+        tags: Array.isArray(raw.tags) ? raw.tags.join(', ') : '',
+        isAvailable: raw.isAvailable ?? true,
       });
     }
   }, [existingItem, isEditing, reset]);
 
   const createMutation = useMutation({
-    mutationFn: (data: MenuItemForm) => vendorApi.createMenuItem({
-      name: data.name,
-      description: data.description,
-      price: Math.round(parseFloat(data.price) * 100),
-      category: data.category as 'breakfast' | 'lunch' | 'snacks' | 'beverages' | 'dinner',
-      dietType: data.dietType as 'veg' | 'non-veg' | 'vegan' | 'gluten-free',
-      prepTimeMinutes: parseInt(data.prepTimeMinutes),
-      imageUrl: data.imageUrl || undefined,
-      tags: data.tags.split(',').map(t => t.trim()).filter(Boolean),
-    }),
+    mutationFn: (form: MenuItemForm) =>
+      vendorApi.createMenuItem({
+        name: form.name.trim(),
+        description: form.description.trim(),
+        price: Math.round(parseFloat(form.price) * 100),
+        category: form.category,
+        dietType: toApiDietType(form.dietType),
+        prepTimeMinutes: parseInt(form.prepTimeMinutes, 10),
+        imageUrl: form.imageUrl.trim() || undefined,
+        tags: form.tags
+          .split(',')
+          .map((t) => t.trim())
+          .filter(Boolean),
+      }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['vendor-menu'] });
       router.back();
     },
     onError: (err: any) => {
-      const message = err.response?.data?.error?.Message || err.response?.data?.errorInfo?.Message || 'Failed to create menu item';
+      const message =
+        err?.response?.data?.error?.Message ||
+        err?.response?.data?.errorInfo?.Message ||
+        'Failed to create menu item';
       setError(message);
-      setSubmitting(false);
     },
   });
 
   const updateMutation = useMutation({
-    mutationFn: (data: MenuItemForm) => vendorApi.updateMenuItem(itemId!, {
-      name: data.name,
-      description: data.description,
-      price: Math.round(parseFloat(data.price) * 100),
-      category: data.category as 'breakfast' | 'lunch' | 'snacks' | 'beverages' | 'dinner',
-      dietType: data.dietType as 'veg' | 'non-veg' | 'vegan' | 'gluten-free',
-      prepTimeMinutes: parseInt(data.prepTimeMinutes),
-      imageUrl: data.imageUrl || undefined,
-      tags: data.tags.split(',').map(t => t.trim()).filter(Boolean),
-      isAvailable: data.isAvailable,
-    }),
+    mutationFn: (form: MenuItemForm) =>
+      vendorApi.updateMenuItem(itemId!, {
+        name: form.name.trim(),
+        description: form.description.trim(),
+        price: Math.round(parseFloat(form.price) * 100),
+        category: form.category,
+        dietType: toApiDietType(form.dietType),
+        prepTimeMinutes: parseInt(form.prepTimeMinutes, 10),
+        imageUrl: form.imageUrl.trim() || undefined,
+        tags: form.tags
+          .split(',')
+          .map((t) => t.trim())
+          .filter(Boolean),
+        isAvailable: form.isAvailable,
+      }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['vendor-menu'] });
+      queryClient.invalidateQueries({ queryKey: ['vendor-menu-item', itemId] });
       router.back();
     },
     onError: (err: any) => {
-      const message = err.response?.data?.error?.Message || err.response?.data?.errorInfo?.Message || 'Failed to update menu item';
+      const message =
+        err?.response?.data?.error?.Message ||
+        err?.response?.data?.errorInfo?.Message ||
+        'Failed to update menu item';
       setError(message);
-      setSubmitting(false);
     },
   });
 
-  const onSubmit = async (data: MenuItemForm) => {
+  const onSubmit = (form: MenuItemForm) => {
     setError(null);
-    setSubmitting(true);
-
     if (isEditing) {
-      updateMutation.mutate(data);
+      updateMutation.mutate(form);
     } else {
-      createMutation.mutate(data);
+      createMutation.mutate(form);
     }
   };
 
-  const price = watch('price');
-  const priceInPaise = price ? Math.round(parseFloat(price) * 100) : 0;
-
-  if (isEditing && isLoadingItem) {
-    return (
-      <View style={styles.loadingContainer}>
-        <Text style={styles.loadingText}>Loading...</Text>
-      </View>
-    );
-  }
+  const isSaving = createMutation.isPending || updateMutation.isPending;
 
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      style={styles.container}
-    >
-      <ScrollView
-        contentContainerStyle={styles.scrollContent}
-        showsVerticalScrollIndicator={false}
+    <SafeAreaView style={styles.container} edges={['top']}>
+      <AppHeader
+        title={isEditing ? 'Edit Dish' : 'Add New Dish'}
+        subtitle="Menu Catalog"
+        showBack={true}
+      />
+
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={styles.flex}
       >
-        <View style={styles.header}>
-          <TouchableOpacity onPress={() => router.back()} style={styles.backBtn} activeOpacity={0.8}>
-            <Ionicons name="chevron-back" size={28} color={colors.text.primary} />
-          </TouchableOpacity>
-          <Text style={styles.headerTitle}>
-            {isEditing ? 'Edit Menu Item' : 'Add Menu Item'}
-          </Text>
-        </View>
-
-        <Card style={styles.formCard} padding="lg">
-          <View>
-            <Input
-              {...register('name', {
-                required: 'Name is required',
-                minLength: { value: 2, message: 'Name must be at least 2 characters' },
-                maxLength: { value: 100, message: 'Name too long' },
-              })}
-              label="Item Name"
-              placeholder="e.g., Butter Chicken"
-              autoCapitalize="words"
-              error={errors.name?.message}
-            />
-
-            <Input
-              {...register('description', {
-                required: 'Description is required',
-                maxLength: { value: 500, message: 'Description too long' },
-              })}
-              label="Description"
-              placeholder="Brief description of the item"
-              multiline
-              numberOfLines={3}
-              error={errors.description?.message}
-            />
-
-            <View style={styles.row}>
-              <Input
-                {...register('price', {
-                  required: 'Price is required',
-                  validate: (value) => {
-                    const num = parseFloat(value);
-                    return (!isNaN(num) && num > 0) || 'Enter a valid price';
-                  },
-                })}
-                label="Price (₹)"
-                placeholder="150.00"
-                keyboardType="decimal-pad"
-                error={errors.price?.message}
-                style={styles.halfInput}
+        <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+          <Card padding="lg" elevation={1}>
+            <View style={styles.formFields}>
+              <Controller
+                control={control}
+                name="name"
+                rules={{
+                  required: 'Dish name is required',
+                  minLength: { value: 2, message: 'At least 2 characters' },
+                }}
+                render={({ field: { onChange, onBlur, value } }) => (
+                  <Input
+                    label="Dish Name"
+                    placeholder="e.g., Paneer Tikka Bowl"
+                    value={value}
+                    onChangeText={onChange}
+                    onBlur={onBlur}
+                    error={errors.name?.message}
+                  />
+                )}
               />
-              <Input
-                {...register('prepTimeMinutes', {
-                  required: 'Prep time is required',
-                  validate: (value) => {
-                    const num = parseInt(value);
-                    return (!isNaN(num) && num > 0 && num <= 120) || 'Enter valid minutes (1-120)';
-                  },
-                })}
-                label="Prep Time (min)"
-                placeholder="20"
-                keyboardType="numeric"
-                error={errors.prepTimeMinutes?.message}
-                style={styles.halfInput}
-              />
-            </View>
 
-            <View style={styles.row}>
-              <View style={styles.selectContainer}>
-                <Text style={styles.selectLabel}>Category</Text>
-                <View style={styles.selectWrapper}>
-                  <View style={styles.select}>
-                    <Input
-                      {...register('category')}
-                      label=""
-                      placeholder="Select category"
-                      editable={false}
-                      style={styles.selectInput}
-                    />
-                    <Ionicons name="chevron-down" size={20} color={colors.text.muted} style={styles.selectIcon} />
-                  </View>
+              <Controller
+                control={control}
+                name="description"
+                rules={{ required: 'Description is required' }}
+                render={({ field: { onChange, onBlur, value } }) => (
+                  <Input
+                    label="Description"
+                    placeholder="Ingredients, portion size, accompaniments"
+                    multiline
+                    numberOfLines={3}
+                    value={value}
+                    onChangeText={onChange}
+                    onBlur={onBlur}
+                    error={errors.description?.message}
+                  />
+                )}
+              />
+
+              <View style={styles.row}>
+                <View style={styles.half}>
+                  <Controller
+                    control={control}
+                    name="price"
+                    rules={{
+                      required: 'Price is required',
+                      validate: (v) => {
+                        const num = parseFloat(v);
+                        return (!isNaN(num) && num > 0) || 'Enter valid ₹ price';
+                      },
+                    }}
+                    render={({ field: { onChange, onBlur, value } }) => (
+                      <Input
+                        label="Price (₹)"
+                        placeholder="150"
+                        keyboardType="decimal-pad"
+                        value={value}
+                        onChangeText={onChange}
+                        onBlur={onBlur}
+                        error={errors.price?.message}
+                      />
+                    )}
+                  />
+                </View>
+
+                <View style={styles.half}>
+                  <Controller
+                    control={control}
+                    name="prepTimeMinutes"
+                    rules={{
+                      required: 'Prep time is required',
+                      validate: (v) => {
+                        const num = parseInt(v, 10);
+                        return (!isNaN(num) && num > 0 && num <= 120) || '1–120 mins';
+                      },
+                    }}
+                    render={({ field: { onChange, onBlur, value } }) => (
+                      <Input
+                        label="Prep Time (min)"
+                        placeholder="15"
+                        keyboardType="numeric"
+                        value={value}
+                        onChangeText={onChange}
+                        onBlur={onBlur}
+                        error={errors.prepTimeMinutes?.message}
+                      />
+                    )}
+                  />
                 </View>
               </View>
-              <View style={styles.selectContainer}>
-                <Text style={styles.selectLabel}>Diet Type</Text>
-                <View style={styles.selectWrapper}>
-                  <View style={styles.select}>
-                    <Input
-                      {...register('dietType')}
-                      label=""
-                      placeholder="Select diet type"
-                      editable={false}
-                      style={styles.selectInput}
+
+              {/* Category Chips */}
+              <View style={styles.selectorGroup}>
+                <Text style={styles.selectorLabel}>Meal Category</Text>
+                <Controller
+                  control={control}
+                  name="category"
+                  render={({ field: { value, onChange } }) => (
+                    <View style={styles.chipWrap}>
+                      {CATEGORIES.map((cat) => {
+                        const active = value === cat.key;
+                        return (
+                          <TouchableOpacity
+                            key={cat.key}
+                            style={[styles.chip, active && styles.chipActive]}
+                            onPress={() => onChange(cat.key)}
+                          >
+                            <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                              {cat.label}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+                  )}
+                />
+              </View>
+
+              {/* Diet Type Chips */}
+              <View style={styles.selectorGroup}>
+                <Text style={styles.selectorLabel}>Dietary Classification</Text>
+                <Controller
+                  control={control}
+                  name="dietType"
+                  render={({ field: { value, onChange } }) => (
+                    <View style={styles.chipWrap}>
+                      {DIET_TYPES.map((dt) => {
+                        const active = value === dt.key;
+                        return (
+                          <TouchableOpacity
+                            key={dt.key}
+                            style={[styles.chip, active && styles.chipActive]}
+                            onPress={() => onChange(dt.key)}
+                          >
+                            <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                              {dt.label}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+                  )}
+                />
+              </View>
+
+              <Controller
+                control={control}
+                name="imageUrl"
+                render={({ field: { onChange, onBlur, value } }) => (
+                  <Input
+                    label="Image URL (Optional)"
+                    placeholder="https://..."
+                    keyboardType="url"
+                    autoCapitalize="none"
+                    value={value}
+                    onChangeText={onChange}
+                    onBlur={onBlur}
+                  />
+                )}
+              />
+
+              <Controller
+                control={control}
+                name="tags"
+                render={({ field: { onChange, onBlur, value } }) => (
+                  <Input
+                    label="Tags (Optional)"
+                    placeholder="high-protein, chef-special"
+                    value={value}
+                    onChangeText={onChange}
+                    onBlur={onBlur}
+                  />
+                )}
+              />
+
+              <Controller
+                control={control}
+                name="isAvailable"
+                render={({ field: { value, onChange } }) => (
+                  <View style={styles.switchRow}>
+                    <View style={styles.switchTextWrap}>
+                      <Text style={styles.switchTitle}>Available for Ordering</Text>
+                      <Text style={styles.switchSub}>Show this dish on the live menu</Text>
+                    </View>
+                    <Switch
+                      value={value}
+                      onValueChange={onChange}
+                      trackColor={{ false: colors.border.strong, true: colors.primaryBorder }}
+                      thumbColor={value ? colors.primary.DEFAULT : colors.text.muted}
                     />
-                    <Ionicons name="chevron-down" size={20} color={colors.text.muted} style={styles.selectIcon} />
                   </View>
-                </View>
-              </View>
-            </View>
+                )}
+              />
 
-            <Input
-              {...register('imageUrl')}
-              label="Image URL (Optional)"
-              placeholder="https://example.com/image.jpg"
-              keyboardType="url"
-              autoCapitalize="none"
-            />
+              {error ? <Text style={styles.errorText}>{error}</Text> : null}
 
-            <Input
-              {...register('tags')}
-              label="Tags (Optional)"
-              placeholder="spicy, popular, chef's special"
-              autoCapitalize="words"
-            />
-
-            <View style={styles.availabilityToggle}>
-              <View style={styles.toggleLabel}>
-                <Text style={styles.toggleText}>Available for Ordering</Text>
-                <Text style={styles.toggleDesc}>Toggle to show/hide from customer menu</Text>
-              </View>
-              <TouchableOpacity
-                style={[
-                  styles.toggleTrack,
-                  watch('isAvailable') && styles.toggleTrackActive,
-                ]}
-                onPress={() => setValue('isAvailable', !watch('isAvailable'))}
+              <Button
+                variant="primary"
+                size="lg"
+                fullWidth
+                loading={isSaving}
+                onPress={() => handleSubmit(onSubmit)()}
               >
-                <View style={[
-                  styles.toggleThumb,
-                  watch('isAvailable') && styles.toggleThumbActive,
-                ]} />
-              </TouchableOpacity>
+                {isEditing ? 'Save Changes' : 'Add Dish to Menu'}
+              </Button>
             </View>
+          </Card>
+        </ScrollView>
 
-            {error && (
-              <View style={styles.errorContainer}>
-                <Text style={styles.errorText}>{error}</Text>
-              </View>
-            )}
-
-            <Button
-              variant="primary"
-              size="lg"
-              fullWidth
-              loading={submitting || createMutation.isPending || updateMutation.isPending}
-              className="mt-4"
-              onPress={() => handleSubmit(onSubmit)()}
-            >
-              {isEditing ? 'Update Item' : 'Create Item'}
-            </Button>
-          </View>
-        </Card>
-      </ScrollView>
-
-      <LoadingOverlay visible={submitting || createMutation.isPending || updateMutation.isPending} />
-    </KeyboardAvoidingView>
+        <LoadingOverlay visible={isLoadingItem && isEditing} message="Loading dish..." />
+      </KeyboardAvoidingView>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  loadingContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: colors.background.primary,
-  },
-  loadingText: {
-    fontFamily: typography.sans,
-    fontSize: 16,
-    color: colors.text.muted,
-  },
   container: {
     flex: 1,
     backgroundColor: colors.background.primary,
   },
-  scrollContent: {
-    flexGrow: 1,
-    padding: spacing.lg,
-    paddingBottom: 40,
-    gap: spacing.lg,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    marginBottom: spacing.sm,
-  },
-  backBtn: {
-    padding: spacing.sm,
-  },
-  headerTitle: {
-    fontFamily: typography.sansBold,
-    fontSize: 20,
-    color: colors.text.primary,
+  flex: {
     flex: 1,
-    textAlign: 'center',
   },
-  formCard: {
-    width: '100%',
+  scrollContent: {
+    padding: spacing.md,
+    paddingBottom: spacing['2xl'],
+  },
+  formFields: {
+    gap: spacing.md,
   },
   row: {
     flexDirection: 'row',
-    gap: spacing.md,
+    gap: spacing.sm,
   },
-  halfInput: {
+  half: {
     flex: 1,
   },
-  selectContainer: {
-    flex: 1,
+  selectorGroup: {
+    gap: 8,
   },
-  selectLabel: {
-    fontFamily: typography.sansMedium,
-    fontSize: 13,
-    color: colors.text.muted,
-    marginBottom: spacing.sm,
-  },
-  selectWrapper: {
-    flex: 1,
-  },
-  select: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  selectInput: {
-    flex: 1,
-  },
-  selectIcon: {
-    marginLeft: spacing.sm,
-  },
-  availabilityToggle: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: spacing.md,
-    borderTopWidth: 1,
-    borderTopColor: colors.border.default,
-    marginTop: spacing.md,
-  },
-  toggleLabel: {
-    flex: 1,
-    gap: spacing.xs,
-  },
-  toggleText: {
+  selectorLabel: {
     fontFamily: typography.sansSemiBold,
-    fontSize: 15,
+    fontSize: 13,
     color: colors.text.primary,
   },
-  toggleDesc: {
+  chipWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  chip: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: radius.full,
+    backgroundColor: colors.background.secondary,
+    borderWidth: 1,
+    borderColor: colors.border.default,
+  },
+  chipActive: {
+    backgroundColor: colors.primary.DEFAULT,
+    borderColor: colors.primary.DEFAULT,
+  },
+  chipText: {
+    fontFamily: typography.sansMedium,
+    fontSize: 13,
+    color: colors.text.secondary,
+  },
+  chipTextActive: {
+    fontFamily: typography.sansSemiBold,
+    color: colors.primary.foreground,
+  },
+  switchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 6,
+  },
+  switchTextWrap: {
+    flex: 1,
+    gap: 2,
+  },
+  switchTitle: {
+    fontFamily: typography.sansSemiBold,
+    fontSize: 14,
+    color: colors.text.primary,
+  },
+  switchSub: {
     fontFamily: typography.sans,
     fontSize: 12,
-    color: colors.text.muted,
-  },
-  toggleTrack: {
-    width: 52,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: colors.border.default,
-    justifyContent: 'center',
-    paddingHorizontal: 2,
-  },
-  toggleTrackActive: {
-    backgroundColor: colors.success.DEFAULT,
-  },
-  toggleThumb: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    backgroundColor: colors.surface.DEFAULT,
-    shadowColor: colors.shadow.color,
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: colors.shadow.opacity,
-    shadowRadius: colors.shadow.radius,
-    elevation: colors.shadow.elevation,
-  },
-  toggleThumbActive: {
-    marginLeft: 24,
-  },
-  errorContainer: {
-    backgroundColor: colors.error.bgMedium,
-    borderRadius: radius.md,
-    padding: spacing.md,
-    marginBottom: spacing.lg,
-    borderWidth: 1,
-    borderColor: colors.error.border,
+    color: colors.text.tertiary,
   },
   errorText: {
+    fontFamily: typography.sansMedium,
+    fontSize: 13,
     color: colors.error.DEFAULT,
-    fontSize: 14,
-    textAlign: 'center',
-    fontFamily: typography.sans,
   },
 });

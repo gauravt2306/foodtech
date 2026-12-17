@@ -1,25 +1,22 @@
-'use client';
-
 import React from 'react';
 import { View, TouchableOpacity, StyleSheet, Text } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter, useLocalSearchParams } from 'expo-router';
-import { useAuthStore } from '@/store/authStore';
-import { colors, spacing, radius, typography } from '@/constants/colors';
-import { Alert } from 'react-native';
+import { useRouter, usePathname } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { colors, shadows, typography } from '@/constants/colors';
 
 type TabKey = 'dashboard' | 'vendors' | 'users' | 'analytics';
 
 interface TabConfig {
   key: TabKey;
   label: string;
-  icon: string;
-  activeIcon: string;
+  icon: keyof typeof Ionicons.glyphMap;
+  activeIcon: keyof typeof Ionicons.glyphMap;
   route: string;
 }
 
 const TABS: TabConfig[] = [
-  { key: 'dashboard', label: 'Dashboard', icon: 'analytics-outline', activeIcon: 'analytics', route: '/superadmin/dashboard' },
+  { key: 'dashboard', label: 'Overview', icon: 'grid-outline', activeIcon: 'grid', route: '/superadmin/dashboard' },
   { key: 'vendors', label: 'Vendors', icon: 'storefront-outline', activeIcon: 'storefront', route: '/superadmin/vendors' },
   { key: 'users', label: 'Users', icon: 'people-outline', activeIcon: 'people', route: '/superadmin/users' },
   { key: 'analytics', label: 'Analytics', icon: 'bar-chart-outline', activeIcon: 'bar-chart', route: '/superadmin/analytics' },
@@ -27,68 +24,51 @@ const TABS: TabConfig[] = [
 
 export const SuperAdminBottomNavigation = () => {
   const router = useRouter();
-  const params = useLocalSearchParams();
-  const { logout, user } = useAuthStore();
-  const currentPath = Array.isArray(params.__path__) ? params.__path__[0] : (params.__path__ || '/superadmin/dashboard');
+  const pathname = usePathname();
+  const insets = useSafeAreaInsets();
+
+  // Hide bottom tab bar on detail screens
+  if (pathname?.includes('/vendor-detail')) {
+    return null;
+  }
 
   const getActiveTab = (path: string): TabKey => {
-    if (path.includes('/dashboard')) return 'dashboard';
-    if (path.includes('/vendors')) return 'vendors';
+    if (path.includes('/vendors') || path.includes('/vendor-detail')) return 'vendors';
     if (path.includes('/users')) return 'users';
     if (path.includes('/analytics')) return 'analytics';
     return 'dashboard';
   };
 
-  const activeTab = getActiveTab(currentPath);
-
-  const handleTabPress = (tab: TabConfig) => {
-    router.replace(tab.route as any);
-  };
-
-  const handleLogout = () => {
-    Alert.alert('Logout', 'Are you sure you want to logout?', [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Logout', onPress: logout, style: 'destructive' },
-    ]);
-  };
+  const activeTab = getActiveTab(pathname || '');
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { paddingBottom: Math.max(insets.bottom, 8) }]}>
       <View style={styles.tabBar}>
         {TABS.map((tab) => {
           const isActive = activeTab === tab.key;
           return (
             <TouchableOpacity
               key={tab.key}
-              style={[styles.tabItem, isActive && styles.tabItemActive]}
-              onPress={() => handleTabPress(tab)}
+              style={styles.tabItem}
+              onPress={() => router.replace(tab.route as any)}
               activeOpacity={0.7}
               accessibilityLabel={tab.label}
-              accessibilityRole="button"
+              accessibilityRole="tab"
               accessibilityState={{ selected: isActive }}
             >
-              <Ionicons
-                name={(isActive ? tab.activeIcon : tab.icon) as any}
-                size={isActive ? 26 : 24}
-                color={isActive ? colors.primary.DEFAULT : colors.text.muted}
-              />
+              <View style={[styles.iconWrapper, isActive && styles.iconWrapperActive]}>
+                <Ionicons
+                  name={isActive ? tab.activeIcon : tab.icon}
+                  size={21}
+                  color={isActive ? colors.primary.DEFAULT : colors.text.tertiary}
+                />
+              </View>
               <Text style={[styles.tabLabel, isActive && styles.tabLabelActive]}>
                 {tab.label}
               </Text>
             </TouchableOpacity>
           );
         })}
-
-        {/* Logout Button */}
-        <TouchableOpacity
-          style={styles.logoutBtn}
-          onPress={handleLogout}
-          activeOpacity={0.7}
-          accessibilityLabel="Logout"
-        >
-          <Ionicons name="log-out-outline" as any size={24} color={colors.error.DEFAULT} />
-          <Text style={styles.logoutLabel}>Logout</Text>
-        </TouchableOpacity>
       </View>
     </View>
   );
@@ -96,66 +76,42 @@ export const SuperAdminBottomNavigation = () => {
 
 const styles = StyleSheet.create({
   container: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    zIndex: 50,
-    pointerEvents: 'box-none',
+    backgroundColor: colors.surface.DEFAULT,
+    borderTopWidth: 1,
+    borderTopColor: colors.border.subtle,
+    paddingTop: 6,
+    ...shadows.sm,
   },
   tabBar: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.sm,
-    paddingBottom: spacing.lg + 20, // Safe area
-    backgroundColor: colors.surface.DEFAULT,
-    borderTopWidth: 1,
-    borderTopColor: colors.border.default,
-    height: 100,
-    pointerEvents: 'auto',
-    shadowColor: colors.shadow.color,
-    shadowOffset: { width: 0, height: -4 },
-    shadowOpacity: colors.shadow.opacity,
-    shadowRadius: colors.shadow.radius,
-    elevation: colors.shadow.elevation,
+    justifyContent: 'space-around',
+    paddingHorizontal: 8,
   },
   tabItem: {
     flex: 1,
-    flexDirection: 'column',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 3,
-    paddingVertical: spacing.xs,
-    minWidth: 60,
+    paddingVertical: 4,
   },
-  tabItemActive: {},
+  iconWrapper: {
+    width: 44,
+    height: 30,
+    borderRadius: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  iconWrapperActive: {
+    backgroundColor: colors.primaryLight,
+  },
   tabLabel: {
     fontFamily: typography.sansMedium,
-    fontSize: 10,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-    color: colors.text.muted,
+    fontSize: 11,
+    color: colors.text.tertiary,
   },
   tabLabelActive: {
-    color: colors.primary.DEFAULT,
     fontFamily: typography.sansSemiBold,
-  },
-  logoutBtn: {
-    flexDirection: 'column',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 3,
-    paddingVertical: spacing.xs,
-    paddingHorizontal: spacing.md,
-    minWidth: 70,
-  },
-  logoutLabel: {
-    fontFamily: typography.sansMedium,
-    fontSize: 10,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-    color: colors.error.DEFAULT,
+    color: colors.primary.DEFAULT,
   },
 });

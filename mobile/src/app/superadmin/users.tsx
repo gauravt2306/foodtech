@@ -1,101 +1,123 @@
-'use client';
-
-import React from 'react';
-import { View, Text, FlatList, TouchableOpacity, StyleSheet, RefreshControl, Alert, TextInput, SafeAreaView } from 'react-native';
+import React, { useMemo, useState } from 'react';
+import {
+  View,
+  Text,
+  FlatList,
+  TouchableOpacity,
+  StyleSheet,
+  RefreshControl,
+  Alert,
+  TextInput,
+  Switch,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { superadminApi, User as SuperAdminUser } from '@/services/superadmin';
-import { Card } from '@/components/ui/Card';
+import { Ionicons } from '@expo/vector-icons';
+import { superadminApi, User } from '@/services/superadmin';
 import { Badge } from '@/components/ui/Badge';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { AppHeader } from '@/components/ui/AppHeader';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { useToast } from '@/components/ui/Toast';
 import { formatDate, formatDateTime } from '@/utils/formatters';
 import { ROLES } from '@/constants/roles';
-import { Ionicons } from '@expo/vector-icons';
-import { colors, spacing, radius, typography } from '@/constants/colors';
-import { CTAButton } from '@/components/ui/CTAButton';
+import { colors, spacing, radius, shadows, typography } from '@/constants/colors';
 
-interface User extends SuperAdminUser {
-  // Extend with any additional fields needed locally
-}
+type RoleFilter = 'all' | 'employee' | 'vendor' | 'superadmin';
 
 export default function SuperAdminUsersScreen() {
   const queryClient = useQueryClient();
-  const [searchQuery, setSearchQuery] = React.useState('');
-  const [roleFilter, setRoleFilter] = React.useState<string>('all');
-  const [statusFilter, setStatusFilter] = React.useState<string>('all');
+  const { showToast } = useToast();
 
-  const { data, isLoading, isError, refetch, isFetching } = useQuery({
-    queryKey: ['superadmin-users', searchQuery, roleFilter, statusFilter],
+  const [searchQuery, setSearchQuery] = useState('');
+  const [roleFilter, setRoleFilter] = useState<RoleFilter>('all');
+  const [refreshing, setRefreshing] = useState(false);
+
+  const { data, isLoading, isError, refetch } = useQuery({
+    queryKey: ['superadmin-users'],
     queryFn: () => superadminApi.listUsers(),
     staleTime: 30 * 1000,
   });
 
-  const users = data || [];
-  const refreshing = isFetching;
+  const users = useMemo(() => data || [], [data]);
 
   const toggleStatusMutation = useMutation({
     mutationFn: ({ id, isActive }: { id: string; isActive: boolean }) =>
       superadminApi.updateUserStatus(id, isActive),
-    onSuccess: () => {
+    onSuccess: (_res, vars) => {
       queryClient.invalidateQueries({ queryKey: ['superadmin-users'] });
+      showToast(vars.isActive ? 'User activated' : 'User deactivated', 'info');
     },
     onError: (error: any) => {
-      const message = error.response?.data?.error?.Message || error.response?.data?.errorInfo?.Message || 'Failed to update user status';
+      const message =
+        error?.response?.data?.error?.Message ||
+        error?.response?.data?.errorInfo?.Message ||
+        'Failed to update user status';
       Alert.alert('Error', message);
     },
   });
 
-  const changeRoleMutation = useMutation({
-    mutationFn: ({ id, role }: { id: string; role: string }) =>
-      superadminApi.updateUserStatus(id, true).then(() => {
-        // Role change would need a separate API endpoint
-        // For now, just update status
-        return { success: true, data: { role } };
-      }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['superadmin-users'] });
-    },
-    onError: (error: any) => {
-      const message = error.response?.data?.error?.Message || error.response?.data?.errorInfo?.Message || 'Failed to change role';
-      Alert.alert('Error', message);
-    },
-  });
+  const filteredUsers = useMemo(() => {
+    return users.filter((u: User) => {
+      const q = searchQuery.trim().toLowerCase();
+      const matchesSearch =
+        !q || u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q);
+      const matchesRole = roleFilter === 'all' || u.role?.toLowerCase() === roleFilter;
+      return matchesSearch && matchesRole;
+    });
+  }, [users, searchQuery, roleFilter]);
 
-  const filteredUsers = users.filter((user: User) => {
-    const matchesSearch = user.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      user.email.toLowerCase().includes(searchQuery.toLowerCase());
-    const matchesRole = roleFilter === 'all' || user.role === roleFilter;
-    const matchesStatus = statusFilter === 'all' || (statusFilter === 'active' ? user.isActive : !user.isActive);
-    return matchesSearch && matchesRole && matchesStatus;
-  });
+  const onRefresh = async () => {
+    setRefreshing(true);
+    await refetch();
+    setRefreshing(false);
+  };
 
   const renderUser = ({ item }: { item: User }) => {
-    const roleInfo = ROLES.find(r => r.value === item.role) || { label: item.role, color: colors.text.muted };
+    const roleInfo = ROLES.find((r) => r.value === item.role) || {
+      label: item.role,
+    };
+    const roleVariant =
+      item.role === 'superadmin' ? 'preparing' : item.role === 'vendor' ? 'confirmed' : 'default';
 
     return (
-      <TouchableOpacity
-        style={styles.userCard}
-        activeOpacity={0.85}
-      >
+      <View style={styles.userCard}>
         <View style={styles.userHeader}>
           <View style={styles.userInfo}>
             <View style={styles.userNameRow}>
-              <Text style={styles.userName}>{item.name}</Text>
-              <Badge variant={item.role === 'superadmin' ? 'gf' : item.role === 'vendor' ? 'veg' : 'nonveg'} size="sm">
+              <Text style={styles.userName} numberOfLines={1}>
+                {item.name}
+              </Text>
+              <Badge variant={roleVariant} size="sm">
                 {roleInfo.label}
               </Badge>
             </View>
-            <Text style={styles.userEmail}>{item.email}</Text>
-            {item.vendorProfileId && (
-              <Text style={styles.vendorInfo}>🏪 Vendor Profile: {item.vendorProfileId}</Text>
-            )}
+            <Text style={styles.userEmail} numberOfLines={1}>
+              {item.email}
+            </Text>
           </View>
-          <Badge variant={item.isActive ? 'veg' : 'nonveg'} size="sm">
-            {item.isActive ? 'ACTIVE' : 'INACTIVE'}
-          </Badge>
+
+          <Switch
+            value={item.isActive}
+            onValueChange={(val) => toggleStatusMutation.mutate({ id: item.id, isActive: val })}
+            trackColor={{ false: colors.border.strong, true: colors.primaryBorder }}
+            thumbColor={item.isActive ? colors.primary.DEFAULT : colors.text.muted}
+          />
         </View>
 
         <View style={styles.userStats}>
+          <View style={styles.statItem}>
+            <Text style={styles.statLabel}>STATUS</Text>
+            <Text
+              style={[
+                styles.statValue,
+                { color: item.isActive ? colors.success.DEFAULT : colors.error.DEFAULT },
+              ]}
+            >
+              {item.isActive ? 'Active' : 'Suspended'}
+            </Text>
+          </View>
+          <View style={styles.statDivider} />
           <View style={styles.statItem}>
             <Text style={styles.statLabel}>JOINED</Text>
             <Text style={styles.statValue}>{formatDate(item.createdAt)}</Text>
@@ -103,239 +125,99 @@ export default function SuperAdminUsersScreen() {
           <View style={styles.statDivider} />
           <View style={styles.statItem}>
             <Text style={styles.statLabel}>LAST LOGIN</Text>
-            <Text style={styles.statValue}>
+            <Text style={styles.statValue} numberOfLines={1}>
               {item.lastLoginAt ? formatDateTime(item.lastLoginAt) : 'Never'}
             </Text>
           </View>
         </View>
-
-        <View style={styles.userActions}>
-          <TouchableOpacity
-            style={[styles.actionBtn, item.isActive ? styles.actionBtnDeactivate : styles.actionBtnActivate]}
-            onPress={() => {
-              const newStatus = !item.isActive;
-              Alert.alert(
-                newStatus ? 'Activate User' : 'Deactivate User',
-                `${newStatus ? 'Activate' : 'Deactivate'} ${item.name}?`,
-                [
-                  { text: 'Cancel', style: 'cancel' },
-                  { text: newStatus ? 'Activate' : 'Deactivate', style: newStatus ? 'default' : 'destructive', onPress: () => toggleStatusMutation.mutate({ id: item.id, isActive: newStatus }) },
-                ]
-              );
-            }}
-            activeOpacity={0.8}
-          >
-            <Text style={styles.actionBtnText}>
-              {item.isActive ? 'Deactivate' : 'Activate'}
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.actionBtnOutline}
-            onPress={() => showRoleChangeModal(item)}
-            activeOpacity={0.8}
-          >
-            <Text style={styles.actionBtnTextOutline}>Change Role</Text>
-          </TouchableOpacity>
-        </View>
-      </TouchableOpacity>
+      </View>
     );
   };
-
-  const showRoleChangeModal = (user: User) => {
-    Alert.alert(
-      'Change Role',
-      `Change ${user.name}'s role from ${ROLES.find(r => r.value === user.role)?.label || user.role} to:`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        ...ROLES.filter(r => r.value !== user.role).map(role => ({
-          text: role.label,
-          onPress: () => {
-            Alert.alert(
-              'Confirm Role Change',
-              `Change ${user.name} to ${role.label}?`,
-              [
-                { text: 'Cancel', style: 'cancel' },
-                { text: 'Confirm', onPress: () => changeRoleMutation.mutate({ id: user.id, role: role.value }) },
-              ]
-            );
-          },
-        })),
-      ]
-    );
-  };
-
-  const renderSkeleton = () => (
-    <View style={styles.userCard}>
-      <Skeleton variant="rect" height={50} style={styles.skeletonHeader} />
-      <Skeleton variant="rect" height={40} style={styles.skeletonStats} />
-      <Skeleton variant="rect" height={40} style={styles.skeletonActions} />
-    </View>
-  );
-
-  const handleRefresh = () => {
-    refetch();
-  };
-
-  if (isLoading) {
-    return (
-      <SafeAreaView style={styles.container}>
-        <AppHeader title="User Management" subtitle="SuperAdmin" showBack={false} showSearch={false} showProfile={false} />
-        <View style={styles.filters}>
-          <Skeleton variant="rect" height={48} width="100%" />
-          <Skeleton variant="rect" height={48} width="100%" />
-        </View>
-        <FlatList
-          data={Array(5)}
-          renderItem={renderSkeleton}
-          keyExtractor={(_, i) => `skeleton-${i}`}
-          contentContainerStyle={styles.listContent}
-        />
-      </SafeAreaView>
-    );
-  }
-
-  if (isError) {
-    return (
-      <SafeAreaView style={styles.container}>
-        <AppHeader title="User Management" subtitle="SuperAdmin" showBack={false} showSearch={false} showProfile={false} />
-        <View style={styles.emptyState}>
-          <Ionicons name="alert-circle" size={48} color={colors.error.DEFAULT} />
-          <Text style={styles.emptyTitle}>Failed to load users</Text>
-          <Text style={styles.emptySubtext}>Pull to refresh</Text>
-        </View>
-      </SafeAreaView>
-    );
-  }
 
   return (
-    <SafeAreaView style={styles.container}>
-      <AppHeader title="User Management" subtitle="SuperAdmin" showBack={false} showSearch={false} showProfile={false} />
-      <View style={styles.filters}>
-        <View style={styles.searchContainer}>
-          <Ionicons name="search" size={20} color={colors.text.muted} style={styles.searchIcon} />
+    <SafeAreaView style={styles.container} edges={['top']}>
+      <AppHeader
+        title="Users"
+        subtitle={`${users.length} workspace accounts`}
+        showBack={false}
+      />
+
+      <View style={styles.controlsBar}>
+        <View style={styles.searchBox}>
+          <Ionicons name="search-outline" size={17} color={colors.text.tertiary} />
           <TextInput
             style={styles.searchInput}
             placeholder="Search by name or email..."
+            placeholderTextColor={colors.text.muted}
             value={searchQuery}
             onChangeText={setSearchQuery}
-            placeholderTextColor={colors.text.muted}
           />
         </View>
 
         <View style={styles.filterRow}>
-          <TouchableOpacity
-            style={[
-              styles.filterBtn,
-              roleFilter === 'all' && styles.filterBtnActive,
-            ]}
-            onPress={() => setRoleFilter('all')}
-            activeOpacity={0.8}
-          >
-            <Text style={[
-              styles.filterBtnText,
-              roleFilter === 'all' && styles.filterBtnTextActive,
-            ]}>
-              All Roles
-            </Text>
-          </TouchableOpacity>
-
-          {ROLES.map(role => (
-            <TouchableOpacity
-              key={role.value}
-              style={[
-                styles.filterBtn,
-                roleFilter === role.value && styles.filterBtnActive,
-              ]}
-              onPress={() => setRoleFilter(role.value)}
-              activeOpacity={0.8}
-            >
-              <Text style={[
-                styles.filterBtnText,
-                roleFilter === role.value && styles.filterBtnTextActive,
-              ]}>
-                {role.label}
-              </Text>
-            </TouchableOpacity>
-          ))}
-        </View>
-
-        <View style={styles.filterRow}>
-          <TouchableOpacity
-            style={[
-              styles.filterBtn,
-              statusFilter === 'all' && styles.filterBtnActive,
-            ]}
-            onPress={() => setStatusFilter('all')}
-            activeOpacity={0.8}
-          >
-            <Text style={[
-              styles.filterBtnText,
-              statusFilter === 'all' && styles.filterBtnTextActive,
-            ]}>
-              All Status
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[
-              styles.filterBtn,
-              statusFilter === 'active' && styles.filterBtnActive,
-            ]}
-            onPress={() => setStatusFilter('active')}
-            activeOpacity={0.8}
-          >
-            <Text style={[
-              styles.filterBtnText,
-              statusFilter === 'active' && styles.filterBtnTextActive,
-            ]}>
-              Active
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[
-              styles.filterBtn,
-              statusFilter === 'inactive' && styles.filterBtnActive,
-            ]}
-            onPress={() => setStatusFilter('inactive')}
-            activeOpacity={0.8}
-          >
-            <Text style={[
-              styles.filterBtnText,
-              statusFilter === 'inactive' && styles.filterBtnTextActive,
-            ]}>
-              Inactive
-            </Text>
-          </TouchableOpacity>
+          {(
+            [
+              { key: 'all', label: 'All' },
+              { key: 'employee', label: 'Employees' },
+              { key: 'vendor', label: 'Vendors' },
+              { key: 'superadmin', label: 'Admins' },
+            ] as const
+          ).map((f) => {
+            const active = roleFilter === f.key;
+            return (
+              <TouchableOpacity
+                key={f.key}
+                style={[styles.filterChip, active && styles.filterChipActive]}
+                onPress={() => setRoleFilter(f.key)}
+              >
+                <Text style={[styles.filterText, active && styles.filterTextActive]}>
+                  {f.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
         </View>
       </View>
 
-      <FlatList
-        data={filteredUsers}
-        renderItem={renderUser}
-        keyExtractor={item => item.id}
-        contentContainerStyle={styles.listContent}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={handleRefresh}
-            colors={[colors.primary.DEFAULT]}
-            progressBackgroundColor={colors.background.secondary}
-          />
-        }
-        ListEmptyComponent={
-          <View style={styles.emptyState}>
-            <Text style={styles.emptyText}>👥</Text>
-            <Text style={styles.emptyTitle}>No users found</Text>
-            <Text style={styles.emptySubtext}>
-              {searchQuery || roleFilter !== 'all' || statusFilter !== 'all'
-                ? 'Try adjusting your filters'
-                : 'No users registered yet'}
-            </Text>
-          </View>
-        }
-      />
+      {isLoading ? (
+        <View style={styles.skeletonList}>
+          <Skeleton variant="card" height={120} />
+          <Skeleton variant="card" height={120} />
+        </View>
+      ) : (
+        <FlatList
+          data={filteredUsers}
+          renderItem={renderUser}
+          keyExtractor={(item) => item.id}
+          contentContainerStyle={styles.listContent}
+          showsVerticalScrollIndicator={false}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={onRefresh}
+              colors={[colors.primary.DEFAULT]}
+            />
+          }
+          ListEmptyComponent={
+            isError ? (
+              <EmptyState
+                tone="error"
+                icon="alert-circle-outline"
+                title="Failed to load users"
+                subtitle="Pull down to refresh."
+                actionLabel="Retry"
+                onAction={() => refetch()}
+              />
+            ) : (
+              <EmptyState
+                icon="people-outline"
+                title="No matching users"
+                subtitle="Try clearing your search or switching role filter."
+              />
+            )
+          }
+        />
+      )}
     </SafeAreaView>
   );
 }
@@ -345,211 +227,126 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: colors.background.primary,
   },
-  filters: {
-    padding: spacing.lg,
-    paddingBottom: spacing.md,
-    gap: spacing.md,
-    backgroundColor: colors.background.primary,
+  controlsBar: {
+    backgroundColor: colors.surface.DEFAULT,
     borderBottomWidth: 1,
-    borderBottomColor: colors.border.default,
+    borderBottomColor: colors.border.subtle,
+    padding: spacing.md,
+    gap: spacing.sm,
   },
-  searchContainer: {
+  searchBox: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: colors.background.secondary,
-    borderRadius: radius.xl,
     borderWidth: 1,
     borderColor: colors.border.default,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-  },
-  searchIcon: {
-    marginRight: spacing.sm,
+    borderRadius: radius.md,
+    paddingHorizontal: 12,
+    height: 40,
+    gap: 8,
   },
   searchInput: {
     flex: 1,
-    fontSize: 15,
     fontFamily: typography.sans,
+    fontSize: 14,
     color: colors.text.primary,
   },
   filterRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: spacing.sm,
+    gap: 8,
   },
-  filterBtn: {
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
+  filterChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
     borderRadius: radius.full,
+    backgroundColor: colors.background.secondary,
     borderWidth: 1,
     borderColor: colors.border.default,
-    backgroundColor: colors.background.secondary,
   },
-  filterBtnActive: {
-    backgroundColor: colors.primaryLight,
+  filterChipActive: {
+    backgroundColor: colors.primary.DEFAULT,
     borderColor: colors.primary.DEFAULT,
   },
-  filterBtnText: {
-    fontFamily: typography.sansSemiBold,
+  filterText: {
+    fontFamily: typography.sansMedium,
     fontSize: 12,
-    color: colors.text.muted,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
+    color: colors.text.secondary,
   },
-  filterBtnTextActive: {
-    color: colors.primary.DEFAULT,
+  filterTextActive: {
+    fontFamily: typography.sansSemiBold,
+    color: colors.primary.foreground,
+  },
+  skeletonList: {
+    padding: spacing.md,
+    gap: spacing.md,
   },
   listContent: {
-    padding: spacing.lg,
-    paddingBottom: 120,
-    gap: spacing.md,
+    padding: spacing.md,
+    paddingBottom: spacing['2xl'],
+    gap: spacing.sm + 4,
   },
   userCard: {
     backgroundColor: colors.surface.DEFAULT,
-    borderRadius: radius['2xl'],
+    borderRadius: radius.xl,
     borderWidth: 1,
     borderColor: colors.border.default,
-    padding: spacing.lg,
-    shadowColor: colors.shadow.color,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: colors.shadow.opacity,
-    shadowRadius: colors.shadow.radius,
-    elevation: colors.shadow.elevation,
+    padding: spacing.md,
+    gap: spacing.sm + 2,
+    ...shadows.xs,
   },
   userHeader: {
     flexDirection: 'row',
+    alignItems: 'center',
     justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    marginBottom: spacing.md,
-    gap: spacing.md,
+    gap: spacing.sm,
   },
   userInfo: {
     flex: 1,
-    marginRight: spacing.md,
+    gap: 3,
   },
   userNameRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.sm,
-    flexWrap: 'wrap',
-    marginBottom: spacing.xs,
+    gap: 8,
   },
   userName: {
-    fontFamily: typography.sansSemiBold,
-    fontSize: 17,
+    fontFamily: typography.sansBold,
+    fontSize: 15,
     color: colors.text.primary,
+    flexShrink: 1,
   },
   userEmail: {
     fontFamily: typography.sans,
-    fontSize: 13,
-    color: colors.text.muted,
-    marginBottom: spacing.xs,
-  },
-  vendorInfo: {
-    fontFamily: typography.sans,
     fontSize: 12,
-    color: colors.text.muted,
+    color: colors.text.secondary,
   },
   userStats: {
     flexDirection: 'row',
-    paddingVertical: spacing.md,
-    borderTopWidth: 1,
-    borderBottomWidth: 1,
-    borderColor: colors.border.default,
-    marginBottom: spacing.md,
+    alignItems: 'center',
+    backgroundColor: colors.background.secondary,
+    borderRadius: radius.md,
+    paddingVertical: 9,
   },
   statItem: {
     flex: 1,
     alignItems: 'center',
+    gap: 2,
+    paddingHorizontal: 4,
   },
   statLabel: {
-    fontFamily: typography.sansMedium,
+    fontFamily: typography.sansSemiBold,
     fontSize: 10,
-    color: colors.text.muted,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-    marginBottom: spacing.xs,
+    color: colors.text.tertiary,
   },
   statValue: {
     fontFamily: typography.sansSemiBold,
-    fontSize: 13,
+    fontSize: 12,
     color: colors.text.primary,
   },
   statDivider: {
     width: 1,
-    height: 24,
+    height: 22,
     backgroundColor: colors.border.default,
-  },
-  userActions: {
-    flexDirection: 'row',
-    gap: spacing.sm,
-  },
-  actionBtn: {
-    flex: 1,
-    paddingVertical: spacing.md,
-    borderRadius: radius.lg,
-    alignItems: 'center',
-    backgroundColor: colors.error.bgMedium,
-    borderWidth: 1,
-    borderColor: colors.error.border,
-  },
-  actionBtnDeactivate: {
-    backgroundColor: colors.error.bgMedium,
-    borderColor: colors.error.border,
-  },
-  actionBtnActivate: {
-    backgroundColor: colors.success.bgMedium,
-    borderColor: colors.success.border,
-  },
-  actionBtnText: {
-    fontFamily: typography.sansSemiBold,
-    fontSize: 13,
-    color: colors.error.DEFAULT,
-  },
-  actionBtnOutline: {
-    flex: 1,
-    paddingVertical: spacing.md,
-    borderRadius: radius.lg,
-    alignItems: 'center',
-    backgroundColor: 'transparent',
-    borderWidth: 1,
-    borderColor: colors.border.default,
-  },
-  actionBtnTextOutline: {
-    fontFamily: typography.sansSemiBold,
-    fontSize: 13,
-    color: colors.primary.DEFAULT,
-  },
-  skeletonHeader: {
-    borderRadius: radius.lg,
-    marginBottom: spacing.md,
-  },
-  skeletonStats: {
-    borderRadius: radius.lg,
-    marginBottom: spacing.md,
-  },
-  skeletonActions: {
-    borderRadius: radius.lg,
-  },
-  emptyState: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: spacing['3xl'],
-    gap: spacing.lg,
-  },
-  emptyText: {
-    fontSize: 48,
-  },
-  emptyTitle: {
-    fontFamily: typography.sansSemiBold,
-    fontSize: 20,
-    color: colors.text.primary,
-  },
-  emptySubtext: {
-    fontFamily: typography.sans,
-    fontSize: 14,
-    color: colors.text.muted,
-    textAlign: 'center',
   },
 });

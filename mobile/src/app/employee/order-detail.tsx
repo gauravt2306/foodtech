@@ -1,80 +1,67 @@
-'use client';
-
 import React from 'react';
-import { View, Text, FlatList, StyleSheet, ScrollView, TouchableOpacity, Alert, Image, RefreshControl, TextInput } from 'react-native';
+import {
+  View,
+  Text,
+  StyleSheet,
+  ScrollView,
+  TouchableOpacity,
+  Alert,
+  RefreshControl,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
-import { Linking } from 'react-native';
-import { employeeApi, Order, OrderItem, UpiPaymentInitiateResponse } from '@/services/employee';
+import { Ionicons } from '@expo/vector-icons';
+import { employeeApi, OrderItem } from '@/services/employee';
 import { Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
-import { Button } from '@/components/ui/Button';
 import { Modal } from '@/components/ui/Modal';
 import { QRCodeDisplay } from '@/components/ui/QRCodeDisplay';
 import { Skeleton } from '@/components/ui/Skeleton';
-import { formatCurrency, formatDateTime, getRelativeTime } from '@/utils/formatters';
-import { getStatusConfig, getStatusInfo, OrderStatus } from '@/constants/orderStatus';
-import { Ionicons } from '@expo/vector-icons';
 import { AppHeader } from '@/components/ui/AppHeader';
-import { colors, spacing, radius, typography } from '@/constants/colors';
 import { CTAButton } from '@/components/ui/CTAButton';
+import { StatusStepper } from '@/components/ui/StatusStepper';
+import { DietaryIndicator } from '@/components/ui/DietaryIndicator';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { formatCurrency, formatDateTime, formatTime } from '@/utils/formatters';
+import { getStatusConfig, getStatusInfo, OrderStatus } from '@/constants/orderStatus';
+import { colors, spacing, radius, typography } from '@/constants/colors';
 
 export default function OrderDetailScreen() {
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
 
-  const { data, isLoading, isError, refetch } = useQuery({
+  const { data: order, isLoading, isError, refetch } = useQuery({
     queryKey: ['orderDetail', id],
     queryFn: () => employeeApi.getOrder(id!),
     enabled: !!id,
     staleTime: 10 * 1000,
     refetchInterval: (query) => {
-      const order = query.state.data;
-      if (order && ['pending', 'confirmed', 'preparing', 'ready'].includes(order.status)) {
+      const o = query.state.data;
+      if (o && ['pending', 'confirmed', 'preparing', 'ready'].includes(o.status?.toLowerCase())) {
         return 10 * 1000;
       }
       return false;
     },
   });
 
-  const order = data;
   const [showQRModal, setShowQRModal] = React.useState(false);
-  const [showPaymentModal, setShowPaymentModal] = React.useState(false);
-  const [upiVpa, setUpiVpa] = React.useState('');
-  const [isInitiatingPayment, setIsInitiatingPayment] = React.useState(false);
+  const [refreshing, setRefreshing] = React.useState(false);
 
-  const handleInitiateUpiPayment = async () => {
-    if (!upiVpa.trim()) {
-      Alert.alert('Error', 'Please enter your UPI VPA (e.g., user@upi)');
-      return;
-    }
-    if (!id) return;
-
-    setIsInitiatingPayment(true);
-    try {
-      const response: UpiPaymentInitiateResponse = await employeeApi.initiateUpiPayment(id, upiVpa.trim());
-      // Open UPI deep link
-      await Linking.openURL(response.upiDeepLink);
-      setShowPaymentModal(false);
-      setUpiVpa('');
-      // Refetch to update payment status
-      await refetch();
-    } catch (error: any) {
-      Alert.alert('Payment Failed', error.message || 'Failed to initiate UPI payment');
-    } finally {
-      setIsInitiatingPayment(false);
-    }
+  const onRefresh = async () => {
+    setRefreshing(true);
+    await refetch();
+    setRefreshing(false);
   };
 
   if (isLoading) {
     return (
-      <SafeAreaView style={styles.container}>
-        <AppHeader title="Order Details" showBack={true} showSearch={false} showProfile={false} />
+      <SafeAreaView style={styles.container} edges={['top']}>
+        <AppHeader title="Order Details" showBack={true} />
         <ScrollView contentContainerStyle={styles.scrollContent}>
-          <Skeleton variant="card" height={120} style={styles.skeletonCard} />
-          <Skeleton variant="card" height={100} style={styles.skeletonCard} />
-          <Skeleton variant="card" height={200} style={styles.skeletonCard} />
+          <Skeleton variant="card" height={120} />
+          <Skeleton variant="card" height={100} />
+          <Skeleton variant="card" height={200} />
         </ScrollView>
       </SafeAreaView>
     );
@@ -82,324 +69,193 @@ export default function OrderDetailScreen() {
 
   if (isError || !order) {
     return (
-      <SafeAreaView style={styles.container}>
-        <AppHeader title="Order Details" showBack={true} showSearch={false} showProfile={false} />
-        <ScrollView contentContainerStyle={styles.emptyState}>
-          <View style={styles.emptyIconWrapper}>
-            <Text style={styles.emptyText}>⚠️</Text>
-          </View>
-          <Text style={styles.emptyTitle}>Failed to load order</Text>
-          <Text style={styles.emptySubtext}>Pull to refresh or go back</Text>
-          <CTAButton variant="outline" size="sm" onPress={() => router.back()}>Go Back</CTAButton>
-        </ScrollView>
+      <SafeAreaView style={styles.container} edges={['top']}>
+        <AppHeader title="Order Details" showBack={true} />
+        <EmptyState
+          tone="error"
+          icon="alert-circle-outline"
+          title="Order not found"
+          subtitle="Pull to refresh or return to your orders."
+          actionLabel="Go Back"
+          onAction={() => router.back()}
+        />
       </SafeAreaView>
     );
   }
 
-  const statusConfig = getStatusConfig(order.status);
-  const statusInfo = getStatusInfo(order.status);
-  const canShowQR = ['ready', 'completed'].includes(order.status as OrderStatus);
-  const canPay = order.paymentMethod === 'Upi' && order.paymentStatus.toLowerCase() === 'pending';
+  const statusConfig = getStatusConfig(order.status as OrderStatus);
+  const statusInfo = getStatusInfo(order.status as OrderStatus);
+  const normalizedStatus = order.status?.toLowerCase();
+  const isReady = normalizedStatus === 'ready';
+  const canPay =
+    order.paymentMethod?.toLowerCase() === 'upi' && order.paymentStatus?.toLowerCase() === 'pending';
 
   return (
-    <SafeAreaView style={styles.container}>
-      <AppHeader title="Order Details" showBack={true} showSearch={false} showProfile={false} />
+    <SafeAreaView style={styles.container} edges={['top']}>
+      <AppHeader
+        title={order.orderNumber}
+        subtitle={order.vendorName || 'Order Details'}
+        showBack={true}
+      />
+
       <ScrollView
         contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
-            refreshing={false}
-            onRefresh={async () => { await refetch(); }}
+            refreshing={refreshing}
+            onRefresh={onRefresh}
             colors={[colors.primary.DEFAULT]}
-            progressBackgroundColor={colors.surface.DEFAULT}
           />
         }
       >
-        {/* Order Header */}
-        <Card style={styles.headerCard} padding="md">
-          <View style={styles.headerRow}>
-            <View style={styles.headerInfo}>
-              <Text style={styles.orderNumber}>{order.orderNumber}</Text>
-              <Text style={styles.orderDate}>{formatDateTime(order.createdAt)}</Text>
+        {/* Live Status & Stepper Card */}
+        <Card padding="md" elevation={1}>
+          <View style={styles.statusTopRow}>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={styles.vendorHeading} numberOfLines={2}>{order.vendorName}</Text>
+              <Text style={styles.placedAt}>Placed {formatDateTime(order.createdAt)}</Text>
             </View>
             <Badge variant={statusConfig.variant} size="md">
               {statusConfig.label}
             </Badge>
           </View>
-          <View style={styles.vendorRow}>
-            <View style={styles.vendorAvatar}>
-              <Text style={styles.avatarText}>🏪</Text>
-            </View>
-            <View style={styles.vendorInfo}>
-              <Text style={styles.vendorName}>{order.vendorName || 'Unknown Vendor'}</Text>
-              <Text style={styles.vendorMeta}>
-                {order.pickupTime ? `Pickup: ${formatDateTime(order.pickupTime)}` : 'ASAP'} • {getRelativeTime(order.handoffAt || order.createdAt)}
-              </Text>
-            </View>
+
+          <Text style={styles.statusDesc}>{statusInfo.description}</Text>
+
+          <View style={styles.stepperWrap}>
+            <StatusStepper status={order.status as OrderStatus} />
           </View>
-          {order.specialInstructions && (
-            <View style={styles.instructionsRow}>
-              <Ionicons name="chatbubble" size={16} color={colors.primary.DEFAULT} />
-              <Text style={styles.instructionsText}>{order.specialInstructions}</Text>
-            </View>
-          )}
         </Card>
 
-        {/* Items */}
-        <Card style={styles.itemsCard} padding="md">
-          <Text style={styles.sectionTitle}>Items ({order.items.length})</Text>
-          <FlatList
-            data={order.items}
-            renderItem={renderOrderItem}
-            keyExtractor={(item: OrderItem, index) => item.menuItemId || String(index)}
-            ListEmptyComponent={undefined}
-            style={styles.itemsList}
-          />
-        </Card>
+        {/* Inline Express Pickup QR Pass when Ready */}
+        {isReady && order.qrCodeData ? (
+          <View style={styles.inlineQrSection}>
+            <QRCodeDisplay
+              data={order.qrCodeData}
+              size={200}
+              orderNumber={order.orderNumber}
+              onRefresh={refetch}
+            />
+          </View>
+        ) : null}
 
-        {/* Price Breakdown */}
-        <Card style={styles.priceCard} padding="md">
-          <Text style={styles.sectionTitle}>Price Breakdown</Text>
-          <View style={styles.priceRow}>
-            <Text style={styles.priceLabel}>Subtotal</Text>
-            <Text style={styles.priceValue}>{formatCurrency(order.subtotal)}</Text>
-          </View>
-          <View style={styles.priceRow}>
-            <Text style={styles.priceLabel}>GST (5%)</Text>
-            <Text style={styles.priceValue}>{formatCurrency(order.taxAmount)}</Text>
-          </View>
-          <View style={styles.priceRow}>
-            <Text style={styles.priceLabel}>Delivery Fee</Text>
-            <Text style={styles.priceValue}>{formatCurrency(0)}</Text>
-          </View>
-          <View style={styles.divider} />
-          <View style={styles.priceRow}>
-            <Text style={[styles.priceLabel, styles.totalLabel]}>Total Paid</Text>
-            <Text style={[styles.priceValue, styles.totalValue]}>{formatCurrency(order.total)}</Text>
-          </View>
-          <View style={styles.paymentInfo}>
-            <Text style={styles.paymentMethod}>
-              {order.paymentMethod === 'Upi' ? '📱 UPI' : '💵 Cash on Pickup'}
-            </Text>
-            <Badge
-              variant={order.paymentStatus.toLowerCase() === 'paid' ? 'ready' : order.paymentStatus.toLowerCase() === 'pending' ? 'pending' : 'cancelled'}
-              size="sm"
-            >
-              {order.paymentStatus.charAt(0).toUpperCase() + order.paymentStatus.slice(1)}
-            </Badge>
-          </View>
-          {order.paymentId && (
-            <Text style={styles.paymentId}>Transaction ID: {order.paymentId}</Text>
-          )}
-        </Card>
-
-        {/* UPI Payment Button */}
+        {/* Pending UPI Payment Prompt */}
         {canPay && (
-          <Card style={styles.paymentCard} padding="md">
-            <View style={styles.paymentCardContent}>
-              <Ionicons name="card" size={32} color={colors.primary.DEFAULT} />
-              <View style={styles.paymentCardText}>
-                <Text style={styles.paymentCardTitle}>Payment Pending</Text>
-                <Text style={styles.paymentCardSubtitle}>
-                  Complete your UPI payment to confirm the order
+          <Card padding="md" elevation={1} style={styles.payPromptCard}>
+            <View style={styles.payPromptRow}>
+              <Ionicons name="card-outline" size={22} color={colors.warning.DEFAULT} />
+              <View style={styles.payPromptText}>
+                <Text style={styles.payPromptTitle}>UPI Payment Pending</Text>
+                <Text style={styles.payPromptSub}>
+                  Complete payment of {formatCurrency(order.total)} before pickup
                 </Text>
               </View>
             </View>
             <CTAButton
-              size="lg"
+              size="md"
               fullWidth
-              leftIcon={<Ionicons name="logo-google-playstore" size={20} color={colors.text.onPrimary} />}
-              onPress={() => setShowPaymentModal(true)}
-              loading={isInitiatingPayment}
+              onPress={() =>
+                router.push(
+                  `/employee/payment?orderId=${order.id}&amount=${order.total}&orderNumber=${order.orderNumber}`
+                )
+              }
             >
-              Pay with UPI
+              Pay Now via UPI
             </CTAButton>
           </Card>
         )}
 
-        {/* Status Timeline */}
-        <Card style={styles.timelineCard} padding="md">
-          <Text style={styles.sectionTitle}>Order Status</Text>
-          <View style={styles.timeline}>
-            {(['pending', 'confirmed', 'preparing', 'ready', 'completed'] as OrderStatus[]).map((status, index) => {
-              const statusInfo = getStatusInfo(status);
-              const isCurrent = status === order.status;
-              const isPast = (['pending', 'confirmed', 'preparing', 'ready', 'completed'] as OrderStatus[]).indexOf(status) <
-                (['pending', 'confirmed', 'preparing', 'ready', 'completed'] as OrderStatus[]).indexOf(order.status as OrderStatus);
-              return (
-                <View key={status} style={styles.timelineItem}>
-                  <View style={styles.timelineMarkerContainer}>
-                    <View style={[
-                      styles.timelineLine,
-                      index === 0 && styles.timelineLineFirst,
-                      index === 4 && styles.timelineLineLast,
-                    ]} />
-                    <View style={[
-                      styles.timelineDot,
-                      isPast && styles.timelineDotPast,
-                      isCurrent && styles.timelineDotCurrent,
-                    ]}>
-                      {isPast && <Ionicons name="checkmark" size={12} color="#FFFFFF" />}
-                    </View>
-                  </View>
-                  <View style={styles.timelineContent}>
-                    <Text style={[
-                      styles.timelineStatus,
-                      isCurrent && styles.timelineStatusCurrent,
-                    ]}>
-                      {statusInfo.label}
-                    </Text>
-                    <Text style={styles.timelineDesc}>{statusInfo.description}</Text>
-                  </View>
+        {/* Pickup & Notes */}
+        {(order.pickupTime || order.specialInstructions) && (
+          <Card padding="md" elevation={1} style={styles.metaCard}>
+            {order.pickupTime && (
+              <View style={styles.metaRow}>
+                <Ionicons name="time-outline" size={18} color={colors.primary.DEFAULT} />
+                <View>
+                  <Text style={styles.metaLabel}>Scheduled Pickup</Text>
+                  <Text style={styles.metaValue}>{formatTime(order.pickupTime)}</Text>
                 </View>
-              );
-            })}
+              </View>
+            )}
+            {order.specialInstructions ? (
+              <View style={styles.metaRow}>
+                <Ionicons name="chatbox-ellipses-outline" size={18} color={colors.primary.DEFAULT} />
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.metaLabel}>Kitchen Note</Text>
+                  <Text style={styles.metaValue}>{order.specialInstructions}</Text>
+                </View>
+              </View>
+            ) : null}
+          </Card>
+        )}
+
+        {/* Items & Receipt */}
+        <Card padding="md" elevation={1}>
+          <Text style={styles.sectionTitle}>Items</Text>
+          <View style={styles.itemsList}>
+            {order.items?.map((item: OrderItem, idx: number) => (
+              <View key={`${item.menuItemId}-${idx}`} style={styles.itemRow}>
+                <DietaryIndicator dietType={item.dietType || 'veg'} showLabel={false} />
+                <Text style={styles.itemQty}>{item.quantity}×</Text>
+                <Text style={styles.itemName}>{item.name}</Text>
+                <Text style={styles.itemPrice}>
+                  {formatCurrency(item.price * item.quantity)}
+                </Text>
+              </View>
+            ))}
+          </View>
+
+          <View style={styles.divider} />
+
+          <View style={styles.billRow}>
+            <Text style={styles.billLabel}>Subtotal</Text>
+            <Text style={styles.billVal}>{formatCurrency(order.subtotal)}</Text>
+          </View>
+          <View style={styles.billRow}>
+            <Text style={styles.billLabel}>GST (5%)</Text>
+            <Text style={styles.billVal}>{formatCurrency(order.taxAmount)}</Text>
+          </View>
+          <View style={styles.billRow}>
+            <Text style={styles.billLabel}>Payment ({order.paymentMethod})</Text>
+            <Text style={styles.billVal}>{order.paymentStatus.toUpperCase()}</Text>
+          </View>
+          <View style={[styles.billRow, styles.totalRow]}>
+            <Text style={styles.totalLabel}>Total</Text>
+            <Text style={styles.totalVal}>{formatCurrency(order.total)}</Text>
           </View>
         </Card>
 
-        {/* QR Button */}
-        {canShowQR && (
-          <View style={styles.qrSection}>
-            <CTAButton
-              size="lg"
-              fullWidth
-              leftIcon={<Ionicons name="qr-code" size={20} color={colors.text.onPrimary} />}
-              onPress={() => setShowQRModal(true)}
-            >
-              Show QR for Pickup
-            </CTAButton>
-            <Text style={styles.qrHint}>Show this QR code at the vendor counter to collect your order</Text>
-          </View>
-        )}
-
-        {/* Cancelled/Pending Message */}
-        {order.status === 'cancelled' && (
-          <Card style={styles.cancelledCard} padding="md">
-            <View style={styles.cancelledContent}>
-              <Ionicons name="alert-circle" size={32} color={colors.status.cancelled} />
-              <Text style={styles.cancelledTitle}>Order Cancelled</Text>
-              <Text style={styles.cancelledText}>
-                This order was cancelled. If you didn't cancel it, please contact support.
-              </Text>
-            </View>
-          </Card>
-        )}
-
-        {order.status === 'pending' && (
-          <Card style={styles.pendingCard} padding="md">
-            <View style={styles.pendingContent}>
-              <Ionicons name="time" size={32} color={colors.status.pending} />
-              <Text style={styles.pendingTitle}>Waiting for Confirmation</Text>
-              <Text style={styles.pendingText}>
-                The vendor will confirm your order shortly. You'll get a notification when it's ready.
-              </Text>
-            </View>
-          </Card>
+        {order.qrCodeData && !isReady && (
+          <TouchableOpacity
+            style={styles.qrPreviewBtn}
+            onPress={() => {
+              if (normalizedStatus === 'cancelled') {
+                Alert.alert('Cancelled', 'QR pickup pass is unavailable for cancelled orders.');
+                return;
+              }
+              setShowQRModal(true);
+            }}
+          >
+            <Ionicons name="qr-code-outline" size={18} color={colors.primary.DEFAULT} />
+            <Text style={styles.qrPreviewText}>Preview Counter Pickup QR</Text>
+          </TouchableOpacity>
         )}
       </ScrollView>
 
-      {/* QR Modal */}
-      <Modal
-        visible={showQRModal}
-        onClose={() => setShowQRModal(false)}
-        size="lg"
-        showHandle
-      >
-        <View style={styles.qrModalContent}>
+      <Modal visible={showQRModal} onClose={() => setShowQRModal(false)} size="md">
+        <View style={styles.modalContent}>
           <QRCodeDisplay
-            data={order.qrCodeData}
-            size={280}
+            data={order.qrCodeData || ''}
+            size={210}
             orderNumber={order.orderNumber}
-            showLabel={true}
           />
-          <View style={styles.qrModalFooter}>
-            <Button variant="outline" onPress={() => setShowQRModal(false)}>Close</Button>
-          </View>
-        </View>
-      </Modal>
-
-      {/* UPI Payment Modal */}
-      <Modal
-        visible={showPaymentModal}
-        onClose={() => setShowPaymentModal(false)}
-        size="md"
-        showHandle
-      >
-        <View style={styles.paymentModalContent}>
-          <View style={styles.paymentModalHeader}>
-            <Ionicons name="logo-google-playstore" size={40} color={colors.primary.DEFAULT} />
-            <Text style={styles.paymentModalTitle}>UPI Payment</Text>
-          </View>
-          <Text style={styles.paymentModalSubtitle}>
-            Enter your UPI VPA to proceed with payment
-          </Text>
-          <View style={styles.paymentModalInputWrapper}>
-            <Text style={styles.paymentModalInputLabel}>UPI ID</Text>
-            <TextInput
-              style={styles.paymentModalInput}
-              placeholder="user@upi"
-              value={upiVpa}
-              onChangeText={setUpiVpa}
-              autoCapitalize="none"
-              autoCorrect={false}
-              returnKeyType="done"
-            />
-            <Text style={styles.paymentModalInputHint}>
-              Example: yourname@okhdfcbank, user@paytm, etc.
-            </Text>
-          </View>
-          <View style={styles.paymentModalAmount}>
-            <Text style={styles.paymentModalAmountLabel}>Amount to Pay</Text>
-            <Text style={styles.paymentModalAmountValue}>{formatCurrency(order.total)}</Text>
-          </View>
-          <View style={styles.paymentModalButtons}>
-            <Button variant="outline" onPress={() => setShowPaymentModal(false)} fullWidth style={styles.paymentModalButton}>
-              Cancel
-            </Button>
-            <CTAButton
-              size="lg"
-              fullWidth
-              loading={isInitiatingPayment}
-              onPress={handleInitiateUpiPayment}
-              style={styles.paymentModalButton}
-            >
-              Pay {formatCurrency(order.total)}
-            </CTAButton>
-          </View>
+          <CTAButton variant="outline" size="sm" onPress={() => setShowQRModal(false)}>
+            Close
+          </CTAButton>
         </View>
       </Modal>
     </SafeAreaView>
-  );
-}
-
-function renderOrderItem({ item }: { item: OrderItem }) {
-  const menuItem = item.menuItemId as any;
-  return (
-    <View style={styles.orderItem} key={item.menuItemId || Math.random()}>
-      <View style={styles.orderItemImageContainer}>
-        {menuItem?.imageUrl ? (
-          <Image source={{ uri: menuItem.imageUrl }} style={styles.orderItemImage} />
-        ) : (
-          <View style={[styles.orderItemImage, styles.placeholderImage]}>
-            <Text style={styles.placeholderText}>🍛</Text>
-          </View>
-        )}
-        <Badge
-          variant={item.dietType === 'veg' ? 'veg' : 'nonveg'}
-          size="sm"
-          style={styles.dietBadge}
-        >
-          {item.dietType === 'veg' ? 'VEG' : 'NON-VEG'}
-        </Badge>
-      </View>
-      <View style={styles.orderItemDetails}>
-        <Text style={styles.orderItemName} numberOfLines={1}>{item.name}</Text>
-        <View style={styles.orderItemMeta}>
-          <Text style={styles.orderItemQty}>{item.quantity} × {formatCurrency(item.price)}</Text>
-          <Text style={styles.orderItemTotal}>{formatCurrency(item.price * item.quantity)}</Text>
-        </View>
-      </View>
-    </View>
   );
 }
 
@@ -409,536 +265,169 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background.primary,
   },
   scrollContent: {
-    flexGrow: 1,
-    padding: spacing.lg,
-    paddingBottom: 100,
-    gap: spacing.lg,
-  },
-  headerCard: {
-    backgroundColor: colors.surface.DEFAULT,
-    borderWidth: 1,
-    borderColor: colors.border.default,
-    borderRadius: radius['2xl'],
     padding: spacing.md,
-    shadowColor: colors.shadow.color,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: colors.shadow.opacity,
-    shadowRadius: colors.shadow.radius,
-    elevation: colors.shadow.elevation,
+    gap: spacing.md,
+    paddingBottom: spacing['2xl'],
   },
-  headerRow: {
+  statusTopRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-start',
-    marginBottom: spacing.md,
+    gap: spacing.sm,
   },
-  headerInfo: {
-    flex: 1,
-  },
-  orderNumber: {
+  vendorHeading: {
     fontFamily: typography.sansBold,
     fontSize: 18,
     color: colors.text.primary,
-    fontWeight: '700',
-    letterSpacing: 1,
-    marginBottom: spacing.xs,
   },
-  orderDate: {
+  placedAt: {
     fontFamily: typography.sans,
     fontSize: 12,
     color: colors.text.tertiary,
+    marginTop: 2,
   },
-  vendorRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
-    paddingTop: spacing.md,
-    borderTopWidth: 1,
-    borderTopColor: colors.border.default,
-  },
-  vendorAvatar: {
-    width: 44,
-    height: 44,
-    borderRadius: radius.xl,
-    backgroundColor: colors.primaryLight,
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: colors.primaryLight,
-  },
-  avatarText: {
-    fontSize: 20,
-  },
-  vendorInfo: {
-    flex: 1,
-  },
-  vendorName: {
-    fontFamily: typography.sansSemiBold,
-    fontSize: 15,
-    color: colors.text.primary,
-  },
-  vendorMeta: {
-    fontFamily: typography.sans,
-    fontSize: 12,
-    color: colors.text.tertiary,
-    marginTop: spacing.xs,
-  },
-  instructionsRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: spacing.sm,
-    marginTop: spacing.md,
-    padding: spacing.md,
-    backgroundColor: colors.primaryLight,
-    borderRadius: radius.xl,
-    borderWidth: 1,
-    borderColor: colors.primaryLight,
-  },
-  instructionsText: {
-    fontFamily: typography.sans,
+  statusDesc: {
+    fontFamily: typography.sansMedium,
     fontSize: 13,
-    color: colors.text.primary,
-    flex: 1,
+    color: colors.text.secondary,
+    marginTop: spacing.sm,
   },
-  itemsCard: {
-    backgroundColor: colors.surface.DEFAULT,
-    borderWidth: 1,
-    borderColor: colors.border.default,
-    borderRadius: radius['2xl'],
-    padding: spacing.md,
-    shadowColor: colors.shadow.color,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: colors.shadow.opacity,
-    shadowRadius: colors.shadow.radius,
-    elevation: colors.shadow.elevation,
+  stepperWrap: {
+    marginTop: spacing.md,
   },
-  sectionTitle: {
-    fontFamily: typography.sansBold,
-    fontSize: 18,
-    color: colors.text.primary,
-    marginBottom: spacing.md,
-  },
-  itemsList: {
-    gap: spacing.sm,
-  },
-  orderItem: {
-    flexDirection: 'row',
-    gap: spacing.md,
-    padding: spacing.md,
-    backgroundColor: colors.surfaceVariant,
-    borderRadius: radius.xl,
-    borderWidth: 1,
-    borderColor: colors.border.default,
-  },
-  orderItemImageContainer: {
-    position: 'relative',
-    width: 60,
-    height: 60,
-    borderRadius: radius.lg,
-    overflow: 'hidden',
-    flexShrink: 0,
-  },
-  orderItemImage: {
-    width: '100%',
-    height: '100%',
-  },
-  placeholderImage: {
-    backgroundColor: colors.surfaceVariant,
-    justifyContent: 'center',
+  inlineQrSection: {
     alignItems: 'center',
   },
-  placeholderText: {
-    fontSize: 24,
+  payPromptCard: {
+    borderColor: colors.warning.border,
+    backgroundColor: colors.warning.bg,
+    gap: spacing.sm + 4,
   },
-  dietBadge: {
-    position: 'absolute',
-    top: spacing.xs,
-    left: spacing.xs,
-    zIndex: 1,
+  payPromptRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
   },
-  orderItemDetails: {
+  payPromptText: {
     flex: 1,
-    justifyContent: 'center',
-    gap: spacing.xs,
-    minWidth: 0,
+    gap: 2,
   },
-  orderItemName: {
+  payPromptTitle: {
+    fontFamily: typography.sansBold,
+    fontSize: 14,
+    color: colors.text.primary,
+  },
+  payPromptSub: {
+    fontFamily: typography.sans,
+    fontSize: 12,
+    color: colors.text.secondary,
+  },
+  metaCard: {
+    gap: spacing.sm + 2,
+  },
+  metaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  metaLabel: {
+    fontFamily: typography.sansMedium,
+    fontSize: 11,
+    textTransform: 'uppercase',
+    color: colors.text.tertiary,
+  },
+  metaValue: {
     fontFamily: typography.sansSemiBold,
     fontSize: 14,
     color: colors.text.primary,
   },
-  orderItemMeta: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  orderItemQty: {
-    fontFamily: typography.sans,
-    fontSize: 12,
-    color: colors.text.tertiary,
-  },
-  orderItemTotal: {
+  sectionTitle: {
     fontFamily: typography.sansBold,
-    fontSize: 13,
+    fontSize: 15,
     color: colors.text.primary,
+    marginBottom: spacing.sm + 2,
   },
-  priceCard: {
-    backgroundColor: colors.surface.DEFAULT,
-    borderWidth: 1,
-    borderColor: colors.primaryLight,
-    borderRadius: radius['2xl'],
-    padding: spacing.md,
-    shadowColor: colors.shadow.color,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: colors.shadow.opacity,
-    shadowRadius: colors.shadow.radius,
-    elevation: colors.shadow.elevation,
+  itemsList: {
+    gap: 10,
   },
-  priceRow: {
+  itemRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    paddingVertical: spacing.sm,
+    gap: 8,
   },
-  priceLabel: {
-    fontFamily: typography.sansMedium,
-    fontSize: 15,
-    color: colors.text.secondary,
-  },
-  priceValue: {
+  itemQty: {
     fontFamily: typography.sansSemiBold,
-    fontSize: 15,
+    fontSize: 13,
+    color: colors.text.secondary,
+    minWidth: 22,
+  },
+  itemName: {
+    flex: 1,
+    fontFamily: typography.sansMedium,
+    fontSize: 14,
     color: colors.text.primary,
+  },
+  itemPrice: {
+    fontFamily: typography.sansSemiBold,
+    fontSize: 14,
+    color: colors.text.primary,
+    fontVariant: ['tabular-nums'],
   },
   divider: {
     height: 1,
     backgroundColor: colors.border.default,
-    marginVertical: spacing.md,
+    marginVertical: 12,
+  },
+  billRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginBottom: 6,
+  },
+  billLabel: {
+    fontFamily: typography.sans,
+    fontSize: 13,
+    color: colors.text.secondary,
+  },
+  billVal: {
+    fontFamily: typography.sansMedium,
+    fontSize: 13,
+    color: colors.text.primary,
+    fontVariant: ['tabular-nums'],
+  },
+  totalRow: {
+    marginTop: 4,
+    marginBottom: 0,
   },
   totalLabel: {
     fontFamily: typography.sansBold,
-    fontSize: 18,
-    color: colors.text.primary,
-  },
-  totalValue: {
-    fontFamily: typography.sansBold,
-    fontSize: 18,
-    color: colors.primary.DEFAULT,
-  },
-  paymentInfo: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginTop: spacing.md,
-    paddingTop: spacing.md,
-    borderTopWidth: 1,
-    borderTopColor: colors.border.default,
-  },
-  paymentMethod: {
-    fontFamily: typography.sansSemiBold,
-    fontSize: 13,
-    color: colors.text.primary,
-  },
-  paymentId: {
-    marginTop: spacing.sm,
-    fontFamily: typography.sans,
-    fontSize: 12,
-    color: colors.text.tertiary,
-  },
-  timelineCard: {
-    backgroundColor: colors.surface.DEFAULT,
-    borderWidth: 1,
-    borderColor: colors.border.default,
-    borderRadius: radius['2xl'],
-    padding: spacing.md,
-    shadowColor: colors.shadow.color,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: colors.shadow.opacity,
-    shadowRadius: colors.shadow.radius,
-    elevation: colors.shadow.elevation,
-  },
-  timeline: {
-    gap: 0,
-  },
-  timelineItem: {
-    flexDirection: 'row',
-    paddingVertical: spacing.md,
-  },
-  timelineMarkerContainer: {
-    width: 28,
-    alignItems: 'center',
-  },
-  timelineLine: {
-    position: 'absolute',
-    width: 2,
-    height: '100%',
-    backgroundColor: colors.border.default,
-    left: 13,
-  },
-  timelineLineFirst: {
-    height: '50%',
-    top: '50%',
-  },
-  timelineLineLast: {
-    height: '50%',
-    top: 0,
-  },
-  timelineDot: {
-    width: 16,
-    height: 16,
-    borderRadius: 8,
-    backgroundColor: colors.border.default,
-    borderWidth: 3,
-    borderColor: colors.background.primary,
-    justifyContent: 'center',
-    alignItems: 'center',
-    zIndex: 1,
-  },
-  timelineDotPast: {
-    backgroundColor: colors.success.DEFAULT,
-    borderColor: colors.success.DEFAULT,
-  },
-  timelineDotCurrent: {
-    backgroundColor: colors.primary.DEFAULT,
-    borderColor: colors.primary.DEFAULT,
-    shadowColor: colors.primary.DEFAULT,
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 4,
-  },
-  timelineContent: {
-    flex: 1,
-    paddingLeft: spacing.lg,
-  },
-  timelineStatus: {
-    fontFamily: typography.sansSemiBold,
     fontSize: 15,
-    color: colors.text.tertiary,
+    color: colors.text.primary,
   },
-  timelineStatusCurrent: {
+  totalVal: {
+    fontFamily: typography.sansBold,
+    fontSize: 17,
     color: colors.primary.DEFAULT,
-    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
   },
-  timelineDesc: {
-    fontFamily: typography.sans,
-    fontSize: 12,
-    color: colors.text.tertiary,
-    marginTop: spacing.xs,
-  },
-  qrSection: {
-    marginTop: spacing.sm,
-    gap: spacing.sm,
-  },
-  qrHint: {
-    fontFamily: typography.sans,
-    fontSize: 12,
-    color: colors.text.tertiary,
-    textAlign: 'center',
-  },
-  cancelledCard: {
-    backgroundColor: colors.error.bg,
-    borderColor: colors.error.DEFAULT,
-    borderWidth: 1,
-    borderRadius: radius['2xl'],
-    padding: spacing.md,
-    shadowColor: colors.shadow.color,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: colors.shadow.opacity,
-    shadowRadius: colors.shadow.radius,
-    elevation: colors.shadow.elevation,
-  },
-  cancelledContent: {
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
-  cancelledTitle: {
-    fontFamily: typography.sansBold,
-    fontSize: 18,
-    color: colors.error.DEFAULT,
-  },
-  cancelledText: {
-    fontFamily: typography.sans,
-    fontSize: 14,
-    color: colors.error.DEFAULT,
-    textAlign: 'center',
-    paddingHorizontal: spacing.lg,
-    opacity: 0.8,
-  },
-  pendingCard: {
-    backgroundColor: colors.warning.bg,
-    borderColor: colors.warning.DEFAULT,
-    borderWidth: 1,
-    borderRadius: radius['2xl'],
-    padding: spacing.md,
-    shadowColor: colors.shadow.color,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: colors.shadow.opacity,
-    shadowRadius: colors.shadow.radius,
-    elevation: colors.shadow.elevation,
-  },
-  pendingContent: {
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
-  pendingTitle: {
-    fontFamily: typography.sansBold,
-    fontSize: 18,
-    color: colors.warning.DEFAULT,
-  },
-  pendingText: {
-    fontFamily: typography.sans,
-    fontSize: 14,
-    color: colors.warning.DEFAULT,
-    textAlign: 'center',
-    paddingHorizontal: spacing.lg,
-    opacity: 0.8,
-  },
-  qrModalContent: {
-    gap: spacing.lg,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md,
-  },
-  qrModalFooter: {
-    paddingTop: spacing.md,
-  },
-  paymentCard: {
-    backgroundColor: colors.primaryLight,
-    borderWidth: 1,
-    borderColor: colors.primary.DEFAULT,
-    borderRadius: radius['2xl'],
-    padding: spacing.md,
-    shadowColor: colors.shadow.color,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: colors.shadow.opacity,
-    shadowRadius: colors.shadow.radius,
-    elevation: colors.shadow.elevation,
-  },
-  paymentCardContent: {
+  qrPreviewBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.md,
-    marginBottom: spacing.md,
-  },
-  paymentCardText: {
-    flex: 1,
-  },
-  paymentCardTitle: {
-    fontFamily: typography.sansBold,
-    fontSize: 16,
-    color: colors.text.primary,
-  },
-  paymentCardSubtitle: {
-    fontFamily: typography.sans,
-    fontSize: 13,
-    color: colors.text.secondary,
-    marginTop: spacing.xs,
-  },
-  paymentModalContent: {
-    gap: spacing.lg,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md,
-  },
-  paymentModalHeader: {
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
-  paymentModalTitle: {
-    fontFamily: typography.sansBold,
-    fontSize: 20,
-    color: colors.text.primary,
-  },
-  paymentModalSubtitle: {
-    fontFamily: typography.sans,
-    fontSize: 14,
-    color: colors.text.tertiary,
-    textAlign: 'center',
-  },
-  paymentModalInputWrapper: {
-    gap: spacing.xs,
-  },
-  paymentModalInputLabel: {
-    fontFamily: typography.sansMedium,
-    fontSize: 14,
-    color: colors.text.primary,
-  },
-  paymentModalInput: {
-    backgroundColor: colors.surface.DEFAULT,
-    borderWidth: 1,
-    borderColor: colors.border.default,
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 12,
     borderRadius: radius.lg,
-    padding: spacing.md,
-    fontFamily: typography.sans,
-    fontSize: 16,
-    color: colors.text.primary,
+    backgroundColor: colors.surface.DEFAULT,
+    borderWidth: 1,
+    borderColor: colors.primaryBorder,
   },
-  paymentModalInputHint: {
-    fontFamily: typography.sans,
-    fontSize: 12,
-    color: colors.text.tertiary,
-  },
-  paymentModalAmount: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingTop: spacing.md,
-    borderTopWidth: 1,
-    borderTopColor: colors.border.default,
-  },
-  paymentModalAmountLabel: {
-    fontFamily: typography.sansMedium,
-    fontSize: 15,
-    color: colors.text.secondary,
-  },
-  paymentModalAmountValue: {
-    fontFamily: typography.sansBold,
-    fontSize: 20,
+  qrPreviewText: {
+    fontFamily: typography.sansSemiBold,
+    fontSize: 14,
     color: colors.primary.DEFAULT,
   },
-  paymentModalButtons: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    marginTop: spacing.md,
+  modalContent: {
+    padding: spacing.lg,
+    alignItems: 'center',
     gap: spacing.md,
-  },
-  paymentModalButton: {
-    flex: 1,
-    minWidth: '45%',
-  },
-  emptyState: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: spacing['3xl'],
-    gap: spacing.lg,
-  },
-  emptyIconWrapper: {
-    width: 80,
-    height: 80,
-    borderRadius: radius.full,
-    backgroundColor: colors.surface.DEFAULT,
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: colors.border.default,
-  },
-  emptyText: {
-    fontSize: 36,
-  },
-  emptyTitle: {
-    fontFamily: typography.sansBold,
-    fontSize: 18,
-    color: colors.text.primary,
-    textAlign: 'center',
-  },
-  emptySubtext: {
-    fontFamily: typography.sans,
-    fontSize: 14,
-    color: colors.text.tertiary,
-    textAlign: 'center',
-  },
-  skeletonCard: {
-    marginHorizontal: spacing.lg,
-    borderRadius: radius['2xl'],
   },
 });

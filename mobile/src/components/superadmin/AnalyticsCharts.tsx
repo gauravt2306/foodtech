@@ -1,33 +1,17 @@
-'use client';
-
 import React from 'react';
 import { View, Text, StyleSheet, Dimensions } from 'react-native';
-import {
-  CartesianChart,
-  Bar,
-  Line,
-  Area,
-  CartesianAxis,
-  Scatter,
-} from 'victory-native';
-import { formatCurrency, formatNumber, formatDate } from '@/utils/formatters';
+import Svg, { Rect, Path, Circle, Line as SvgLine, Text as SvgText } from 'react-native-svg';
 import { Ionicons } from '@expo/vector-icons';
+import { colors, radius, shadows, typography } from '@/constants/colors';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
-const CHART_WIDTH = SCREEN_WIDTH - 32;
-const CHART_HEIGHT = 220;
+const DEFAULT_CHART_WIDTH = Math.max(260, SCREEN_WIDTH - 64);
+const CHART_HEIGHT = 200;
 
 interface ChartDataPoint {
   label: string;
   value: number;
   date?: string;
-}
-
-// Data type for CartesianChart - must be Record<string, unknown>
-interface ChartDatum extends Record<string, unknown> {
-  x: number;
-  y: number;
-  label: string;
 }
 
 interface BarChartProps {
@@ -38,66 +22,75 @@ interface BarChartProps {
   animate?: boolean;
 }
 
-export function BarChart({ data, title, color, formatValue, animate = true }: BarChartProps) {
-  const maxValue = Math.max(...data.map(d => d.value), 1);
-  const chartData: ChartDatum[] = data.map((d, i) => ({ x: i, y: d.value, label: d.label }));
+export function BarChart({ data, title, color, formatValue }: BarChartProps) {
+  const safeData = data.length > 0 ? data : [{ label: '—', value: 0 }];
+  const maxValue = Math.max(...safeData.map((d) => d.value), 1);
+  const padLeft = 48;
+  const padRight = 12;
+  const padTop = 16;
+  const padBottom = 28;
+  const plotWidth = DEFAULT_CHART_WIDTH - padLeft - padRight;
+  const plotHeight = CHART_HEIGHT - padTop - padBottom;
+  const step = plotWidth / safeData.length;
+  const barWidth = Math.min(28, Math.max(12, step * 0.52));
 
   return (
     <View style={styles.chartContainer}>
-      <Text style={styles.chartTitle}>{title}</Text>
-      <View style={{ width: CHART_WIDTH, height: CHART_HEIGHT }}>
-        <CartesianChart<ChartDatum, 'x', 'y'>
-          data={chartData}
-          xKey="x"
-          yKeys={['y']}
-        >
-          {({ points, chartBounds, xScale, yScale }) => (
-            <>
-              <CartesianAxis
-                xScale={xScale}
-                yScale={yScale}
-                xTicksNormalized={data.map((_, i) => i / Math.max(data.length - 1, 1))}
-                yTicksNormalized={[0, 0.25, 0.5, 0.75, 1]}
-                tickValues={{ x: data.map((_, i) => i), y: [0, maxValue * 0.25, maxValue * 0.5, maxValue * 0.75, maxValue] }}
-                formatXLabel={(val: unknown) => data[val as number]?.label || ''}
-                formatYLabel={(val: unknown) => formatValue(val as number)}
-                labelColor="#6B7280"
-                lineColor="#E5E7EB"
-                lineWidth={0}
-                labelOffset={8}
-                axisSide={{ x: 'bottom', y: 'left' }}
+      {title ? <Text style={styles.chartTitle}>{title}</Text> : null}
+      <Svg width={DEFAULT_CHART_WIDTH} height={CHART_HEIGHT}>
+        {[0, 0.5, 1].map((t, idx) => {
+          const y = padTop + plotHeight * (1 - t);
+          return (
+            <React.Fragment key={idx}>
+              <SvgLine
+                x1={padLeft}
+                y1={y}
+                x2={DEFAULT_CHART_WIDTH - padRight}
+                y2={y}
+                stroke={colors.border.subtle}
+                strokeWidth={1}
+                strokeDasharray={t === 0 ? undefined : '4,4'}
               />
-              <CartesianAxis
-                xScale={xScale}
-                yScale={yScale}
-                xTicksNormalized={data.map((_, i) => i / Math.max(data.length - 1, 1))}
-                yTicksNormalized={[0, 0.25, 0.5, 0.75, 1]}
-                tickValues={{ x: data.map((_, i) => i), y: [0, maxValue * 0.25, maxValue * 0.5, maxValue * 0.75, maxValue] }}
-                formatXLabel={(val: unknown) => data[val as number]?.label || ''}
-                formatYLabel={(val: unknown) => formatValue(val as number)}
-                labelColor="#6B7280"
-                lineColor={{ grid: { x: '#F3F4F6', y: '#F3F4F6' }, frame: '#E5E7EB' }}
-                lineWidth={{ grid: { x: 0, y: 1 }, frame: 1 }}
-                labelOffset={8}
-                axisSide={{ x: 'bottom', y: 'left' }}
+              <SvgText
+                x={padLeft - 6}
+                y={y + 4}
+                fontSize={10}
+                fill={colors.text.tertiary}
+                textAnchor="end"
+              >
+                {formatValue(Math.round(maxValue * t))}
+              </SvgText>
+            </React.Fragment>
+          );
+        })}
+
+        {safeData.map((d, i) => {
+          const barHeight = Math.max(2, (d.value / maxValue) * plotHeight);
+          const x = padLeft + i * step + (step - barWidth) / 2;
+          const y = padTop + plotHeight - barHeight;
+          return (
+            <React.Fragment key={`${d.label}-${i}`}>
+              <Rect
+                x={x}
+                y={y}
+                width={barWidth}
+                height={barHeight}
+                rx={4}
+                fill={color}
               />
-              <Bar
-                points={points.y}
-                chartBounds={chartBounds}
-                color={color}
-                barWidth={24}
-                roundedCorners={{ topLeft: 4, topRight: 4 }}
-                labels={{
-                  position: 'top',
-                  font: null,
-                  color: '#FFFFFF',
-                  formatLabel: (val: unknown) => formatValue(val as number),
-                }}
-              />
-            </>
-          )}
-        </CartesianChart>
-      </View>
+              <SvgText
+                x={x + barWidth / 2}
+                y={CHART_HEIGHT - 8}
+                fontSize={10}
+                fill={colors.text.tertiary}
+                textAnchor="middle"
+              >
+                {d.label.slice(0, 6)}
+              </SvgText>
+            </React.Fragment>
+          );
+        })}
+      </Svg>
     </View>
   );
 }
@@ -111,74 +104,84 @@ interface LineChartProps {
   animate?: boolean;
 }
 
-export function LineChart({ data, title, color, formatValue, fillColor, animate = true }: LineChartProps) {
-  const maxValue = Math.max(...data.map(d => d.value), 1);
-  const chartData: ChartDatum[] = data.map((d, i) => ({ x: i, y: d.value, label: d.label }));
+export function LineChart({ data, title, color, formatValue, fillColor }: LineChartProps) {
+  const safeData = data.length > 0 ? data : [{ label: '—', value: 0 }];
+  const maxValue = Math.max(...safeData.map((d) => d.value), 1);
+  const padLeft = 48;
+  const padRight = 14;
+  const padTop = 16;
+  const padBottom = 28;
+  const plotWidth = DEFAULT_CHART_WIDTH - padLeft - padRight;
+  const plotHeight = CHART_HEIGHT - padTop - padBottom;
+
+  const coords = safeData.map((d, i) => {
+    const x =
+      safeData.length === 1
+        ? padLeft + plotWidth / 2
+        : padLeft + (i / (safeData.length - 1)) * plotWidth;
+    const y = padTop + plotHeight - (d.value / maxValue) * plotHeight;
+    return { x, y, label: d.label };
+  });
+
+  const linePath = coords
+    .map((p, idx) => `${idx === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
+    .join(' ');
+
+  const areaPath =
+    coords.length > 1
+      ? `${linePath} L ${coords[coords.length - 1].x.toFixed(1)} ${(padTop + plotHeight).toFixed(1)} L ${coords[0].x.toFixed(1)} ${(padTop + plotHeight).toFixed(1)} Z`
+      : '';
 
   return (
     <View style={styles.chartContainer}>
-      <Text style={styles.chartTitle}>{title}</Text>
-      <View style={{ width: CHART_WIDTH, height: CHART_HEIGHT }}>
-        <CartesianChart<ChartDatum, 'x', 'y'>
-          data={chartData}
-          xKey="x"
-          yKeys={['y']}
-        >
-          {({ points, chartBounds, xScale, yScale }) => (
-            <>
-              <CartesianAxis
-                xScale={xScale}
-                yScale={yScale}
-                xTicksNormalized={data.map((_, i) => i / Math.max(data.length - 1, 1))}
-                yTicksNormalized={[0, 0.25, 0.5, 0.75, 1]}
-                tickValues={{ x: data.map((_, i) => i), y: [0, maxValue * 0.25, maxValue * 0.5, maxValue * 0.75, maxValue] }}
-                formatXLabel={(val: unknown) => data[val as number]?.label || ''}
-                formatYLabel={(val: unknown) => formatValue(val as number)}
-                labelColor="#6B7280"
-                lineColor="#E5E7EB"
-                lineWidth={0}
-                labelOffset={8}
-                axisSide={{ x: 'bottom', y: 'left' }}
+      {title ? <Text style={styles.chartTitle}>{title}</Text> : null}
+      <Svg width={DEFAULT_CHART_WIDTH} height={CHART_HEIGHT}>
+        {[0, 0.5, 1].map((t, idx) => {
+          const y = padTop + plotHeight * (1 - t);
+          return (
+            <React.Fragment key={idx}>
+              <SvgLine
+                x1={padLeft}
+                y1={y}
+                x2={DEFAULT_CHART_WIDTH - padRight}
+                y2={y}
+                stroke={colors.border.subtle}
+                strokeWidth={1}
+                strokeDasharray={t === 0 ? undefined : '4,4'}
               />
-              <CartesianAxis
-                xScale={xScale}
-                yScale={yScale}
-                xTicksNormalized={data.map((_, i) => i / Math.max(data.length - 1, 1))}
-                yTicksNormalized={[0, 0.25, 0.5, 0.75, 1]}
-                tickValues={{ x: data.map((_, i) => i), y: [0, maxValue * 0.25, maxValue * 0.5, maxValue * 0.75, maxValue] }}
-                formatXLabel={(val: unknown) => data[val as number]?.label || ''}
-                formatYLabel={(val: unknown) => formatValue(val as number)}
-                labelColor="#6B7280"
-                lineColor={{ grid: { x: '#F3F4F6', y: '#F3F4F6' }, frame: '#E5E7EB' }}
-                lineWidth={{ grid: { x: 0, y: 1 }, frame: 1 }}
-                labelOffset={8}
-                axisSide={{ x: 'bottom', y: 'left' }}
-              />
-              {fillColor && (
-                <Area
-                  points={points.y}
-                  y0={0}
-                  color={fillColor}
-                  opacity={0.15}
-                  curveType="natural"
-                />
-              )}
-              <Line
-                points={points.y}
-                color={color}
-                strokeWidth={3}
-                curveType="natural"
-              />
-              <Scatter
-                points={points.y}
-                color={color}
-                radius={5}
-                shape="circle"
-              />
-            </>
-          )}
-        </CartesianChart>
-      </View>
+              <SvgText
+                x={padLeft - 6}
+                y={y + 4}
+                fontSize={10}
+                fill={colors.text.tertiary}
+                textAnchor="end"
+              >
+                {formatValue(Math.round(maxValue * t))}
+              </SvgText>
+            </React.Fragment>
+          );
+        })}
+
+        {fillColor && areaPath ? <Path d={areaPath} fill={fillColor} fillOpacity={0.12} /> : null}
+        {coords.length > 1 ? (
+          <Path d={linePath} stroke={color} strokeWidth={2.5} fill="none" />
+        ) : null}
+
+        {coords.map((p, i) => (
+          <React.Fragment key={`${p.label}-${i}`}>
+            <Circle cx={p.x} cy={p.y} r={4} fill={color} stroke={colors.surface.DEFAULT} strokeWidth={1.5} />
+            <SvgText
+              x={p.x}
+              y={CHART_HEIGHT - 8}
+              fontSize={10}
+              fill={colors.text.tertiary}
+              textAnchor="middle"
+            >
+              {p.label.slice(0, 6)}
+            </SvgText>
+          </React.Fragment>
+        ))}
+      </Svg>
     </View>
   );
 }
@@ -194,20 +197,18 @@ export function PieChart({ data, title, formatValue }: PieChartProps) {
 
   return (
     <View style={styles.pieContainer}>
-      <Text style={styles.chartTitle}>{title}</Text>
-      <View style={styles.pieChartWrapper}>
-        <View style={styles.pieLegend}>
-          {data.map((item, index) => (
-            <View key={index} style={styles.legendItem}>
-              <View style={[styles.legendColor, { backgroundColor: item.color }]} />
-              <Text style={styles.legendLabel}>{item.label}</Text>
-              <Text style={styles.legendValue}>{formatValue(item.value)}</Text>
-              <Text style={styles.legendPercent}>
-                {total > 0 ? `${((item.value / total) * 100).toFixed(1)}%` : '0%'}
-              </Text>
-            </View>
-          ))}
-        </View>
+      {title ? <Text style={styles.chartTitle}>{title}</Text> : null}
+      <View style={styles.pieLegend}>
+        {data.map((item, index) => (
+          <View key={index} style={styles.legendItem}>
+            <View style={[styles.legendColor, { backgroundColor: item.color }]} />
+            <Text style={styles.legendLabel}>{item.label}</Text>
+            <Text style={styles.legendValue}>{formatValue(item.value)}</Text>
+            <Text style={styles.legendPercent}>
+              {total > 0 ? `${((item.value / total) * 100).toFixed(1)}%` : '0%'}
+            </Text>
+          </View>
+        ))}
       </View>
     </View>
   );
@@ -226,7 +227,7 @@ export function StatCard({ label, value, icon, color, bgColor, trend }: StatCard
   return (
     <View style={styles.statCard}>
       <View style={[styles.statIconContainer, { backgroundColor: bgColor }]}>
-        <Ionicons name={icon as any} size={24} color={color} />
+        <Ionicons name={icon as any} size={20} color={color} />
       </View>
       <View style={styles.statContent}>
         <Text style={styles.statLabel}>{label}</Text>
@@ -235,13 +236,19 @@ export function StatCard({ label, value, icon, color, bgColor, trend }: StatCard
           <View style={styles.trendContainer}>
             <Ionicons
               name={trend.isPositive ? 'trending-up' : 'trending-down'}
-              size={14}
-              color={trend.isPositive ? '#22C55E' : '#EF4444'}
+              size={13}
+              color={trend.isPositive ? colors.success.DEFAULT : colors.error.DEFAULT}
             />
-            <Text style={[styles.trendValue, { color: trend.isPositive ? '#22C55E' : '#EF4444' }]}>
-              {trend.isPositive ? '+' : ''}{trend.value.toFixed(1)}%
+            <Text
+              style={[
+                styles.trendValue,
+                { color: trend.isPositive ? colors.success.DEFAULT : colors.error.DEFAULT },
+              ]}
+            >
+              {trend.isPositive ? '+' : ''}
+              {trend.value.toFixed(1)}%
             </Text>
-            <Text style={styles.trendLabel}>vs last period</Text>
+            <Text style={styles.trendLabel}>vs prev</Text>
           </View>
         )}
       </View>
@@ -251,39 +258,24 @@ export function StatCard({ label, value, icon, color, bgColor, trend }: StatCard
 
 const styles = StyleSheet.create({
   chartContainer: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: '#F3F4F6',
-    padding: 16,
-    marginBottom: 16,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 8,
-    elevation: 2,
-  },
-  chartTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#1E293B',
-    marginBottom: 8,
-  },
-  pieContainer: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: '#F3F4F6',
-    padding: 16,
-    marginBottom: 16,
-  },
-  pieChartWrapper: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
   },
+  chartTitle: {
+    fontFamily: typography.sansBold,
+    fontSize: 15,
+    color: colors.text.primary,
+    marginBottom: 8,
+    alignSelf: 'flex-start',
+  },
+  pieContainer: {
+    backgroundColor: colors.surface.DEFAULT,
+    borderRadius: radius.xl,
+    borderWidth: 1,
+    borderColor: colors.border.default,
+    padding: 16,
+  },
   pieLegend: {
-    gap: 12,
+    gap: 10,
   },
   legendItem: {
     flexDirection: 'row',
@@ -291,75 +283,72 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   legendColor: {
-    width: 12,
-    height: 12,
-    borderRadius: 6,
+    width: 10,
+    height: 10,
+    borderRadius: 5,
   },
   legendLabel: {
+    flex: 1,
+    fontFamily: typography.sansSemiBold,
     fontSize: 13,
-    fontWeight: '600',
-    color: '#1E293B',
+    color: colors.text.primary,
   },
   legendValue: {
+    fontFamily: typography.sansBold,
     fontSize: 13,
-    fontWeight: '700',
-    color: '#FF5722',
+    color: colors.primary.DEFAULT,
   },
   legendPercent: {
+    fontFamily: typography.sans,
     fontSize: 12,
-    color: '#9CA3AF',
+    color: colors.text.tertiary,
   },
   statCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
+    backgroundColor: colors.surface.DEFAULT,
+    borderRadius: radius.xl,
     borderWidth: 1,
-    borderColor: '#F3F4F6',
-    padding: 16,
-    width: '48%',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 8,
-    elevation: 2,
+    borderColor: colors.border.default,
+    padding: 14,
+    width: '48.2%',
+    gap: 8,
+    ...shadows.xs,
   },
   statIconContainer: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
+    width: 38,
+    height: 38,
+    borderRadius: radius.md,
     justifyContent: 'center',
     alignItems: 'center',
   },
   statContent: {
-    flex: 1,
     gap: 2,
   },
   statLabel: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#9CA3AF',
+    fontFamily: typography.sansSemiBold,
+    fontSize: 11,
+    color: colors.text.tertiary,
     textTransform: 'uppercase',
     letterSpacing: 0.5,
   },
   statValue: {
+    fontFamily: typography.sansBold,
     fontSize: 20,
-    fontWeight: '800',
-    color: '#1E293B',
+    color: colors.text.primary,
+    fontVariant: ['tabular-nums'],
   },
   trendContainer: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    marginTop: 4,
+    marginTop: 2,
   },
   trendValue: {
+    fontFamily: typography.sansSemiBold,
     fontSize: 12,
-    fontWeight: '600',
   },
   trendLabel: {
+    fontFamily: typography.sans,
     fontSize: 11,
-    color: '#9CA3AF',
+    color: colors.text.tertiary,
   },
 });

@@ -9,14 +9,19 @@ module.exports = {
     extend: {
       colors: {
         primary: {
-          DEFAULT: '#FF5722',
-          light: '#FF8A5B',
-          dark: '#E64A19',
+          DEFAULT: '#0F766E',
+          light: '#0D9488',
+          dark: '#115E59',
+          foreground: '#FFFFFF',
+        },
+        accent: {
+          DEFAULT: '#EA580C',
+          light: '#FB923C',
           foreground: '#FFFFFF',
         },
         secondary: {
-          DEFAULT: '#1E293B',
-          light: '#334155',
+          DEFAULT: '#334155',
+          light: '#64748B',
           dark: '#0F172A',
           foreground: '#F8FAFC',
         },
@@ -25,24 +30,27 @@ module.exports = {
           elevated: '#FFFFFF',
         },
         diet: {
-          veg: '#22C55E',
-          nonveg: '#EF4444',
-          vegan: '#3B82F6',
-          gf: '#F59E0B',
+          veg: '#16A34A',
+          nonveg: '#DC2626',
+          vegan: '#0284C7',
+          gf: '#D97706',
         },
         status: {
-          pending: '#F59E0B',
-          confirmed: '#3B82F6',
-          preparing: '#8B5CF6',
-          ready: '#22C55E',
-          completed: '#64748B',
-          cancelled: '#EF4444',
+          pending: '#D97706',
+          confirmed: '#0284C7',
+          preparing: '#7C3AED',
+          ready: '#16A34A',
+          completed: '#475569',
+          cancelled: '#DC2626',
         }
       },
       fontFamily: {
-        sans: ['System'],
+        sans: ['PlusJakartaSans_400Regular'],
+        medium: ['PlusJakartaSans_500Medium'],
+        semibold: ['PlusJakartaSans_600SemiBold'],
+        bold: ['PlusJakartaSans_700Bold'],
       },
     },
   },
   plugins: [],
-}
+};

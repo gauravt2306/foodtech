@@ -1,8 +1,6 @@
-'use client';
-
 import React from 'react';
-import { TouchableOpacity, Text, StyleSheet, View } from 'react-native';
-import { colors, radius, typography } from '@/constants/colors';
+import { TouchableOpacity, Text, StyleSheet, View, ActivityIndicator } from 'react-native';
+import { colors, radius, shadows, typography } from '@/constants/colors';
 
 interface CTAButtonProps {
   children: React.ReactNode;
@@ -13,27 +11,20 @@ interface CTAButtonProps {
   variant?: 'primary' | 'outline' | 'secondary';
   loading?: boolean;
   leftIcon?: React.ReactNode;
+  rightIcon?: React.ReactNode;
   style?: any;
 }
 
 const sizeStyles = {
-  sm: { paddingHorizontal: 16, paddingVertical: 8, borderRadius: radius.lg },
-  md: { paddingHorizontal: 24, paddingVertical: 12, borderRadius: radius.xl },
-  lg: { paddingHorizontal: 32, paddingVertical: 16, borderRadius: radius['2xl'] },
+  sm: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: radius.sm, minHeight: 36 },
+  md: { paddingHorizontal: 20, paddingVertical: 12, borderRadius: radius.md, minHeight: 46 },
+  lg: { paddingHorizontal: 24, paddingVertical: 14, borderRadius: radius.lg, minHeight: 52 },
 };
 
 const sizeTextStyles = {
-  sm: { fontSize: typography.sm, letterSpacing: typography.wideTracking },
-  md: { fontSize: typography.md, letterSpacing: typography.wideTracking },
-  lg: { fontSize: typography.lg, letterSpacing: typography.wideTracking },
-};
-
-const primaryShadow = {
-  shadowColor: colors.shadow.color,
-  shadowOffset: colors.shadow.offset,
-  shadowOpacity: colors.shadow.opacity,
-  shadowRadius: colors.shadow.radius,
-  elevation: colors.shadow.elevation,
+  sm: { fontSize: typography.sm },
+  md: { fontSize: 15 },
+  lg: { fontSize: typography.md },
 };
 
 export const CTAButton = React.forwardRef<React.ElementRef<typeof TouchableOpacity>, CTAButtonProps>(
@@ -47,91 +38,51 @@ export const CTAButton = React.forwardRef<React.ElementRef<typeof TouchableOpaci
       variant = 'primary',
       loading = false,
       leftIcon,
+      rightIcon,
       style,
     },
     ref
   ) => {
     const isDisabled = disabled || loading;
-    const opacity = isDisabled ? 0.5 : 1;
 
-    if (variant === 'outline') {
-      return (
-        <TouchableOpacity
-          ref={ref}
-          style={[
-            styles.outlineContainer,
-            sizeStyles[size],
-            fullWidth && styles.fullWidth,
-            style,
-            { opacity },
-          ]}
-          onPress={isDisabled ? undefined : onPress}
-          activeOpacity={0.8}
-        >
-          {loading ? (
-            <View style={styles.loadingSpinner} />
-          ) : (
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              {leftIcon}
-              <Text style={[styles.outlineText, sizeTextStyles[size], { color: isDisabled ? colors.text.muted : colors.primary.DEFAULT }]}>
-                {children}
-              </Text>
-            </View>
-          )}
-        </TouchableOpacity>
-      );
-    }
+    const containerVariantStyle =
+      variant === 'outline'
+        ? styles.outlineContainer
+        : variant === 'secondary'
+        ? styles.secondaryContainer
+        : styles.primaryContainer;
 
-    if (variant === 'secondary') {
-      return (
-        <TouchableOpacity
-          ref={ref}
-          style={[
-            styles.secondaryContainer,
-            sizeStyles[size],
-            fullWidth && styles.fullWidth,
-            style,
-            { opacity },
-          ]}
-          onPress={isDisabled ? undefined : onPress}
-          activeOpacity={0.8}
-        >
-          {loading ? (
-            <View style={[styles.loadingSpinner, { borderColor: colors.text.primary }]} />
-          ) : (
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              {leftIcon}
-              <Text style={[styles.secondaryText, sizeTextStyles[size], { color: isDisabled ? colors.text.muted : colors.text.primary }]}>
-                {children}
-              </Text>
-            </View>
-          )}
-        </TouchableOpacity>
-      );
-    }
+    const textVariantStyle =
+      variant === 'outline'
+        ? styles.outlineText
+        : variant === 'secondary'
+        ? styles.secondaryText
+        : styles.primaryText;
 
-    // Primary variant - standard corporate blue
+    const spinnerColor = variant === 'primary' ? colors.primary.foreground : colors.primary.DEFAULT;
+
     return (
       <TouchableOpacity
         ref={ref}
         style={[
-          styles.primaryContainer,
+          styles.baseContainer,
+          containerVariantStyle,
           sizeStyles[size],
           fullWidth && styles.fullWidth,
+          isDisabled && styles.disabled,
           style,
-          { opacity },
         ]}
         onPress={isDisabled ? undefined : onPress}
-        activeOpacity={0.8}
+        disabled={isDisabled}
+        activeOpacity={0.82}
       >
         {loading ? (
-          <View style={styles.loadingSpinner} />
+          <ActivityIndicator size="small" color={spinnerColor} />
         ) : (
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <View style={styles.innerRow}>
             {leftIcon}
-            <Text style={[styles.primaryText, sizeTextStyles[size]]}>
-              {children}
-            </Text>
+            <Text style={[textVariantStyle, sizeTextStyles[size]]}>{children}</Text>
+            {rightIcon}
           </View>
         )}
       </TouchableOpacity>
@@ -142,59 +93,47 @@ export const CTAButton = React.forwardRef<React.ElementRef<typeof TouchableOpaci
 CTAButton.displayName = 'CTAButton';
 
 const styles = StyleSheet.create({
-  primaryContainer: {
-    backgroundColor: colors.primary.DEFAULT,
+  baseContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  innerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    ...primaryShadow,
+  },
+  primaryContainer: {
+    backgroundColor: colors.primary.DEFAULT,
+    ...shadows.sm,
+  },
+  outlineContainer: {
+    backgroundColor: colors.surface.DEFAULT,
+    borderWidth: 1.5,
+    borderColor: colors.primary.DEFAULT,
   },
   secondaryContainer: {
     backgroundColor: colors.background.secondary,
     borderWidth: 1,
-    borderColor: colors.border.default,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-  },
-  outlineContainer: {
-    borderWidth: 1.5,
-    borderColor: colors.primary.DEFAULT,
-    backgroundColor: 'transparent',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
+    borderColor: colors.border.strong,
   },
   primaryText: {
-    fontFamily: typography.sans,
-    fontWeight: '600' as const,
+    fontFamily: typography.sansSemiBold,
     color: colors.primary.foreground,
-    textTransform: 'none',
-  },
-  secondaryText: {
-    fontFamily: typography.sans,
-    fontWeight: '600' as const,
-    textTransform: 'none',
-    textAlign: 'center',
   },
   outlineText: {
-    fontFamily: typography.sans,
-    fontWeight: '600' as const,
-    textTransform: 'none',
-    textAlign: 'center',
+    fontFamily: typography.sansSemiBold,
+    color: colors.primary.DEFAULT,
+  },
+  secondaryText: {
+    fontFamily: typography.sansSemiBold,
+    color: colors.text.primary,
   },
   fullWidth: {
     width: '100%',
   },
-  loadingSpinner: {
-    width: 16,
-    height: 16,
-    borderRadius: 8,
-    borderWidth: 2,
-    borderColor: colors.primary.foreground,
-    borderTopColor: 'transparent',
+  disabled: {
+    opacity: 0.55,
   },
 });

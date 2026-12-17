@@ -1,29 +1,56 @@
-'use client';
-
-import React from 'react';
-import { View, Text, FlatList, RefreshControl, TouchableOpacity, StyleSheet, Image, SafeAreaView } from 'react-native';
+import React, { useMemo, useState } from 'react';
+import {
+  View,
+  Text,
+  FlatList,
+  RefreshControl,
+  TouchableOpacity,
+  StyleSheet,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
 import { employeeApi, Order } from '@/services/employee';
 import { Badge } from '@/components/ui/Badge';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { AppHeader } from '@/components/ui/AppHeader';
-import { formatCurrency, formatDateTime, getRelativeTime } from '@/utils/formatters';
-import { getStatusConfig, OrderStatus } from '@/constants/orderStatus';
-import { colors, spacing, radius, typography } from '@/constants/colors';
-import { Ionicons } from '@expo/vector-icons';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { formatCurrency, getRelativeTime } from '@/utils/formatters';
+import { getStatusConfig } from '@/constants/orderStatus';
+import { colors, spacing, radius, shadows, typography } from '@/constants/colors';
 
-export default function OrdersScreen() {
+type OrderTab = 'active' | 'past';
+const ACTIVE_STATUSES = new Set(['pending', 'confirmed', 'preparing', 'ready']);
+
+export default function EmployeeOrdersScreen() {
   const router = useRouter();
-  const { data, isLoading, isError, refetch, isFetching } = useQuery({
+  const [tab, setTab] = useState<OrderTab>('active');
+  const [refreshing, setRefreshing] = useState(false);
+
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['orders'],
     queryFn: () => employeeApi.listOrders(),
-    staleTime: 30 * 1000,
-    refetchInterval: 30 * 1000,
+    staleTime: 15 * 1000,
+    refetchInterval: 15 * 1000,
   });
 
-  const orders = data || [];
-  const [refreshing, setRefreshing] = React.useState(false);
+  const orders = useMemo(() => (data as Order[]) || [], [data]);
+
+  const activeOrders = useMemo(
+    () => orders.filter((o) => ACTIVE_STATUSES.has(o.status?.toLowerCase())),
+    [orders]
+  );
+  const pastOrders = useMemo(
+    () => orders.filter((o) => !ACTIVE_STATUSES.has(o.status?.toLowerCase())),
+    [orders]
+  );
+  const readyCount = useMemo(
+    () => activeOrders.filter((o) => o.status?.toLowerCase() === 'ready').length,
+    [activeOrders]
+  );
+
+  const displayedOrders = tab === 'active' ? activeOrders : pastOrders;
 
   const onRefresh = React.useCallback(async () => {
     setRefreshing(true);
@@ -31,155 +58,153 @@ export default function OrdersScreen() {
     setRefreshing(false);
   }, [refetch]);
 
-  const isRefreshing = isFetching || refreshing;
-
-  const renderOrder = ({ item }: { item: Order }) => {
+  const renderOrderCard = ({ item }: { item: Order }) => {
     const statusConfig = getStatusConfig(item.status);
-    const itemCount = item.items?.length || 0;
-    const updatedAt = item.handoffAt || item.createdAt;
+    const isReady = item.status?.toLowerCase() === 'ready';
 
     return (
       <TouchableOpacity
-        style={styles.orderCard}
+        style={[styles.orderCard, isReady && styles.orderCardReady]}
         onPress={() => router.push(`/employee/order-detail?id=${item.id}`)}
         activeOpacity={0.85}
       >
-        <View style={styles.orderHeader}>
-          <View style={styles.vendorInfo}>
-            <View style={styles.vendorNameRow}>
-              <Text style={styles.vendorName}>{item.vendorName || 'Unknown Restaurant'}</Text>
-              <Badge variant={statusConfig.variant} size="sm">
-                {statusConfig.label}
-              </Badge>
-            </View>
-            <Text style={styles.orderMeta}>
-              {item.orderNumber} • {formatDateTime(item.createdAt)}
+        <View style={styles.cardTop}>
+          <View style={styles.vendorBlock}>
+            <Text style={styles.vendorName} numberOfLines={1}>
+              {item.vendorName || 'Campus Kitchen'}
+            </Text>
+            <Text style={styles.orderNumber}>
+              {item.orderNumber} • {getRelativeTime(item.createdAt)}
             </Text>
           </View>
+          <Badge variant={statusConfig.variant} size="sm">
+            {statusConfig.label}
+          </Badge>
         </View>
 
-        <View style={styles.orderDetails}>
-          <View style={styles.detailItem}>
-            <Text style={styles.detailLabel}>ITEMS</Text>
-            <Text style={styles.detailValue}>{itemCount}</Text>
+        <Text style={styles.itemsSummary} numberOfLines={2}>
+          {item.items?.map((i) => `${i.quantity}× ${i.name}`).join(', ')}
+        </Text>
+
+        <View style={styles.cardFooter}>
+          <View style={styles.priceBlock}>
+            <Text style={styles.totalValue}>{formatCurrency(item.total)}</Text>
+            <Text style={styles.payStatus}>
+              {item.paymentMethod} • {item.paymentStatus}
+            </Text>
           </View>
-          <View style={styles.detailDivider} />
-          <View style={styles.detailItem}>
-            <Text style={styles.detailLabel}>TOTAL</Text>
-            <Text style={styles.detailValue}>{formatCurrency(item.total)}</Text>
-          </View>
-          <View style={styles.detailDivider} />
-          <View style={styles.detailItem}>
-            <Text style={styles.detailLabel}>STATUS</Text>
-            <View style={styles.statusRow}>
-              <View style={[styles.statusDot, { backgroundColor: statusConfig.color }]} />
-              <Text style={[styles.detailValue, { color: statusConfig.color }]}>{statusConfig.label}</Text>
+
+          {isReady ? (
+            <View style={styles.qrCta}>
+              <Ionicons name="qr-code-outline" size={15} color={colors.primary.foreground} />
+              <Text style={styles.qrCtaText}>Pickup QR</Text>
             </View>
-          </View>
-        </View>
-
-        <View style={styles.orderFooter}>
-          <Text style={styles.updatedText}>
-            Updated {getRelativeTime(updatedAt)}
-          </Text>
-          <TouchableOpacity style={styles.viewDetailsBtn}>
-            <Text style={styles.viewDetailsBtnText}>View Details</Text>
-            <Ionicons name="chevron-forward" size={16} color={colors.primary.DEFAULT} />
-          </TouchableOpacity>
+          ) : (
+            <View style={styles.detailsLink}>
+              <Text style={styles.detailsLinkText}>Details</Text>
+              <Ionicons name="chevron-forward" size={15} color={colors.primary.DEFAULT} />
+            </View>
+          )}
         </View>
       </TouchableOpacity>
     );
   };
 
-  const renderSkeleton = () => (
-    <View style={styles.orderCard}>
-      <Skeleton variant="rect" height={40} style={styles.skeletonHeader} />
-      <Skeleton variant="rect" height={50} style={styles.skeletonDetails} />
-      <Skeleton variant="rect" height={30} style={styles.skeletonFooter} />
-    </View>
-  );
-
-  const headerComponent = () => (
-    <View style={styles.headerSection}>
-      <AppHeader title="Bookings" showBack={false} showSearch={false} showProfile={false} />
-      <View style={styles.headerStats}>
-        <View style={styles.headerStat}>
-          <Text style={styles.headerStatValue}>{orders.length}</Text>
-          <Text style={styles.headerStatLabel}>Total Orders</Text>
+  const renderHeader = () => (
+    <View style={styles.headerBlock}>
+      {/* Summary Strip */}
+      <View style={styles.statsCard}>
+        <View style={styles.statCell}>
+          <Text style={styles.statVal}>{activeOrders.length}</Text>
+          <Text style={styles.statLbl}>Active</Text>
         </View>
-        <View style={styles.headerStatDivider} />
-        <View style={styles.headerStat}>
-          <Text style={styles.headerStatValue}>
-            {orders.filter((o: { status: string }) => o.status === 'pending' || o.status === 'confirmed' || o.status === 'preparing').length}
+        <View style={styles.statDivider} />
+        <View style={styles.statCell}>
+          <Text style={[styles.statVal, readyCount > 0 && { color: colors.success.DEFAULT }]}>
+            {readyCount}
           </Text>
-          <Text style={styles.headerStatLabel}>Active</Text>
+          <Text style={styles.statLbl}>Ready</Text>
         </View>
-        <View style={styles.headerStatDivider} />
-        <View style={styles.headerStat}>
-          <Text style={styles.headerStatValue}>
-            {orders.filter((o: { status: string }) => o.status === 'completed').length}
+        <View style={styles.statDivider} />
+        <View style={styles.statCell}>
+          <Text style={styles.statVal}>{pastOrders.length}</Text>
+          <Text style={styles.statLbl}>Past</Text>
+        </View>
+      </View>
+
+      {/* Segmented Tabs */}
+      <View style={styles.segmented}>
+        <TouchableOpacity
+          style={[styles.segmentBtn, tab === 'active' && styles.segmentBtnActive]}
+          onPress={() => setTab('active')}
+        >
+          <Text style={[styles.segmentText, tab === 'active' && styles.segmentTextActive]}>
+            Active ({activeOrders.length})
           </Text>
-          <Text style={styles.headerStatLabel}>Completed</Text>
-        </View>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.segmentBtn, tab === 'past' && styles.segmentBtnActive]}
+          onPress={() => setTab('past')}
+        >
+          <Text style={[styles.segmentText, tab === 'past' && styles.segmentTextActive]}>
+            History ({pastOrders.length})
+          </Text>
+        </TouchableOpacity>
       </View>
     </View>
   );
-
-  const footerComponent = () => (
-    <View style={{ paddingBottom: 120 }} />
-  );
-
-  const dataToRender = isLoading
-    ? Array(5).fill(null)
-    : orders;
-
-  const renderItem = ({ item }: { item: Order | null }) => {
-    if (!item) return renderSkeleton();
-    return renderOrder({ item });
-  };
-
-  const keyExtractor = (item: Order | null, index: number) => item ? item.id : `skeleton-${index}`;
-
-  const listEmptyComponent = isError ? (
-    <View style={styles.emptyState}>
-      <View style={styles.emptyIconWrapper}>
-        <Ionicons name="alert-circle" size={48} color={colors.error.DEFAULT} />
-      </View>
-      <Text style={styles.emptyTitle}>Failed to load bookings</Text>
-      <Text style={styles.emptySubtext}>Pull to refresh or try again later</Text>
-    </View>
-  ) : orders.length === 0 && !isLoading ? (
-    <View style={styles.emptyState}>
-      <View style={styles.emptyIconWrapper}>
-        <Text style={styles.emptyIcon}>📦</Text>
-      </View>
-      <Text style={styles.emptyTitle}>No bookings yet</Text>
-      <Text style={styles.emptySubtext}>
-        Your booking history will appear here once you place an order
-      </Text>
-    </View>
-  ) : undefined;
 
   return (
-    <SafeAreaView style={styles.container}>
-      <FlatList
-        data={dataToRender}
-        renderItem={renderItem}
-        keyExtractor={keyExtractor}
-        contentContainerStyle={styles.listContent}
-        refreshControl={
-          <RefreshControl
-            refreshing={isRefreshing}
-            onRefresh={onRefresh}
-            colors={[colors.primary.DEFAULT]}
-            progressBackgroundColor={colors.surface.DEFAULT}
-          />
-        }
-        showsVerticalScrollIndicator={false}
-        ListHeaderComponent={headerComponent}
-        ListFooterComponent={footerComponent}
-        ListEmptyComponent={listEmptyComponent}
-      />
+    <SafeAreaView style={styles.container} edges={['top']}>
+      <AppHeader title="Orders" subtitle="Track & Pickup" showBack={false} showProfile={true} />
+
+      {isLoading ? (
+        <View style={styles.skeletonList}>
+          <Skeleton variant="card" height={72} />
+          <Skeleton variant="card" height={124} />
+          <Skeleton variant="card" height={124} />
+        </View>
+      ) : (
+        <FlatList
+          data={displayedOrders}
+          keyExtractor={(item) => item.id}
+          renderItem={renderOrderCard}
+          ListHeaderComponent={renderHeader}
+          contentContainerStyle={styles.listContent}
+          showsVerticalScrollIndicator={false}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={onRefresh}
+              colors={[colors.primary.DEFAULT]}
+            />
+          }
+          ListEmptyComponent={
+            isError ? (
+              <EmptyState
+                tone="error"
+                icon="alert-circle-outline"
+                title="Could not load orders"
+                subtitle="Pull down to refresh your order list."
+                actionLabel="Retry"
+                onAction={() => refetch()}
+              />
+            ) : (
+              <EmptyState
+                icon={tab === 'active' ? 'receipt-outline' : 'time-outline'}
+                title={tab === 'active' ? 'No active orders' : 'No order history yet'}
+                subtitle={
+                  tab === 'active'
+                    ? 'Orders you place will show live kitchen progress and your pickup QR here.'
+                    : 'Completed and cancelled orders will appear here.'
+                }
+                actionLabel={tab === 'active' ? 'Browse Kitchens' : undefined}
+                onAction={tab === 'active' ? () => router.replace('/employee/(tabs)/home') : undefined}
+              />
+            )
+          }
+        />
+      )}
     </SafeAreaView>
   );
 }
@@ -189,201 +214,163 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: colors.background.primary,
   },
-  scrollContent: {
-    flexGrow: 1,
-    paddingBottom: 120,
+  skeletonList: {
+    padding: spacing.md,
+    gap: spacing.md,
   },
   listContent: {
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.md,
-    paddingBottom: spacing.xl,
+    padding: spacing.md,
+    paddingBottom: spacing['2xl'],
+    gap: spacing.sm + 2,
+  },
+  headerBlock: {
     gap: spacing.md,
+    marginBottom: spacing.xs,
   },
-  headerSection: {
-    paddingBottom: spacing.md,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border.default,
-  },
-  headerStats: {
+  statsCard: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: spacing.md,
-    paddingTop: spacing.md,
-  },
-  headerStat: {
-    alignItems: 'center',
-    flex: 1,
-  },
-  headerStatValue: {
-    fontFamily: typography.sansBold,
-    fontSize: 24,
-    color: colors.primary.DEFAULT,
-  },
-  headerStatLabel: {
-    fontFamily: typography.sansMedium,
-    fontSize: 11,
-    color: colors.text.tertiary,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-    marginTop: spacing.xs,
-  },
-  headerStatDivider: {
-    width: 1,
-    height: 32,
-    backgroundColor: colors.border.default,
-  },
-  orderCard: {
     backgroundColor: colors.surface.DEFAULT,
-    borderRadius: radius['2xl'],
     borderWidth: 1,
     borderColor: colors.border.default,
-    padding: spacing.lg,
-    shadowColor: colors.shadow.color,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: colors.shadow.opacity,
-    shadowRadius: colors.shadow.radius,
-    elevation: colors.shadow.elevation,
+    borderRadius: radius.xl,
+    paddingVertical: 14,
+    ...shadows.xs,
   },
-  orderHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    marginBottom: spacing.md,
-    gap: spacing.md,
-  },
-  vendorInfo: {
+  statCell: {
     flex: 1,
-  },
-  vendorNameRow: {
-    flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.sm,
-    flexWrap: 'wrap',
-    marginBottom: spacing.xs,
+    gap: 2,
   },
-  vendorName: {
-    fontFamily: typography.sansSemiBold,
-    fontSize: 17,
+  statVal: {
+    fontFamily: typography.sansBold,
+    fontSize: 20,
     color: colors.text.primary,
-    marginBottom: spacing.xs,
+    fontVariant: ['tabular-nums'],
   },
-  orderMeta: {
-    fontFamily: typography.sans,
-    fontSize: 12,
-    color: colors.text.tertiary,
-  },
-  orderDetails: {
-    flexDirection: 'row',
-    paddingVertical: spacing.md,
-    borderTopWidth: 1,
-    borderBottomWidth: 1,
-    borderColor: colors.border.default,
-    marginBottom: spacing.md,
-  },
-  detailItem: {
-    flex: 1,
-    alignItems: 'center',
-  },
-  detailLabel: {
+  statLbl: {
     fontFamily: typography.sansMedium,
     fontSize: 11,
-    color: colors.text.tertiary,
     textTransform: 'uppercase',
     letterSpacing: 0.5,
-    marginBottom: spacing.xs,
+    color: colors.text.tertiary,
   },
-  detailValue: {
-    fontFamily: typography.sansSemiBold,
-    fontSize: 15,
-    color: colors.text.primary,
-  },
-  statusRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-  },
-  statusDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-  },
-  detailDivider: {
+  statDivider: {
     width: 1,
     height: 28,
     backgroundColor: colors.border.default,
   },
-  orderFooter: {
+  segmented: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  updatedText: {
-    fontFamily: typography.sans,
-    fontSize: 12,
-    color: colors.text.tertiary,
-  },
-  viewDetailsBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    backgroundColor: colors.primaryLight,
+    backgroundColor: colors.background.secondary,
     borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: colors.primaryLight,
-  },
-  viewDetailsBtnText: {
-    fontFamily: typography.sansSemiBold,
-    fontSize: 13,
-    color: colors.primary.DEFAULT,
-  },
-  skeletonHeader: {
-    borderRadius: radius.lg,
-    marginBottom: spacing.md,
-  },
-  skeletonDetails: {
-    borderRadius: radius.lg,
-    marginBottom: spacing.md,
-  },
-  skeletonFooter: {
-    borderRadius: radius.lg,
-    width: '40%',
-  },
-  emptyState: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: spacing['3xl'],
-    gap: spacing.lg,
-    minHeight: 300,
-  },
-  emptyIconWrapper: {
-    width: 80,
-    height: 80,
-    borderRadius: radius.full,
-    backgroundColor: colors.surface.DEFAULT,
-    justifyContent: 'center',
-    alignItems: 'center',
+    padding: 4,
     borderWidth: 1,
     borderColor: colors.border.default,
   },
-  emptyIcon: {
-    fontSize: 36,
+  segmentBtn: {
+    flex: 1,
+    paddingVertical: 9,
+    borderRadius: radius.md,
+    alignItems: 'center',
   },
-  emptyTitle: {
+  segmentBtnActive: {
+    backgroundColor: colors.surface.DEFAULT,
+    ...shadows.xs,
+  },
+  segmentText: {
+    fontFamily: typography.sansMedium,
+    fontSize: 13,
+    color: colors.text.secondary,
+  },
+  segmentTextActive: {
+    fontFamily: typography.sansSemiBold,
+    color: colors.primary.DEFAULT,
+  },
+  orderCard: {
+    backgroundColor: colors.surface.DEFAULT,
+    borderWidth: 1,
+    borderColor: colors.border.default,
+    borderRadius: radius.xl,
+    padding: spacing.md,
+    gap: 10,
+    ...shadows.xs,
+  },
+  orderCardReady: {
+    borderColor: colors.success.border,
+    borderWidth: 1.5,
+  },
+  cardTop: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  vendorBlock: {
+    flex: 1,
+    gap: 2,
+  },
+  vendorName: {
     fontFamily: typography.sansBold,
-    fontSize: 20,
+    fontSize: 16,
     color: colors.text.primary,
-    textAlign: 'center',
   },
-  emptySubtext: {
+  orderNumber: {
     fontFamily: typography.sans,
-    fontSize: 14,
+    fontSize: 12,
     color: colors.text.tertiary,
-    textAlign: 'center',
-    paddingHorizontal: spacing.xl,
-    lineHeight: 22,
+    fontVariant: ['tabular-nums'],
+  },
+  itemsSummary: {
+    fontFamily: typography.sans,
+    fontSize: 13,
+    color: colors.text.secondary,
+    lineHeight: 19,
+  },
+  cardFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: colors.border.subtle,
+  },
+  priceBlock: {
+    gap: 1,
+  },
+  totalValue: {
+    fontFamily: typography.sansBold,
+    fontSize: 15,
+    color: colors.text.primary,
+    fontVariant: ['tabular-nums'],
+  },
+  payStatus: {
+    fontFamily: typography.sans,
+    fontSize: 11,
+    color: colors.text.tertiary,
+  },
+  qrCta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: colors.primary.DEFAULT,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: radius.md,
+  },
+  qrCtaText: {
+    fontFamily: typography.sansSemiBold,
+    fontSize: 12,
+    color: colors.primary.foreground,
+  },
+  detailsLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+  },
+  detailsLinkText: {
+    fontFamily: typography.sansSemiBold,
+    fontSize: 13,
+    color: colors.primary.DEFAULT,
   },
 });

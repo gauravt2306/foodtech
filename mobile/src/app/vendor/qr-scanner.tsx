@@ -1,36 +1,47 @@
-'use client';
-
-import React, { useEffect, useState, useRef } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, Alert, PermissionsAndroid, Platform, Linking } from 'react-native';
+import React, { useState, useRef } from 'react';
+import {
+  View,
+  Text,
+  TouchableOpacity,
+  StyleSheet,
+  Alert,
+  PermissionsAndroid,
+  Platform,
+  Linking,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { CameraView, useCameraPermissions, BarcodeScanningResult } from 'expo-camera';
 import { useRouter, useLocalSearchParams } from 'expo-router';
-import { vendorApi } from '@/services/vendor';
+import { useQueryClient } from '@tanstack/react-query';
 import { Ionicons } from '@expo/vector-icons';
-import * as ImagePicker from 'expo-image-picker';
+import { vendorApi } from '@/services/vendor';
+import { AppHeader } from '@/components/ui/AppHeader';
+import { CTAButton } from '@/components/ui/CTAButton';
 import { colors, spacing, radius, typography } from '@/constants/colors';
 
 export default function QRScannerScreen() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const params = useLocalSearchParams<{ orderId?: string }>();
   const orderId = params.orderId;
 
-  const [hasPermission, setHasPermission] = useState<boolean | null>(null);
+  const [manualPermission, setManualPermission] = useState<boolean | null>(null);
   const [scanning, setScanning] = useState(true);
   const [lastScanned, setLastScanned] = useState<string | null>(null);
   const [processing, setProcessing] = useState(false);
   const [torchOn, setTorchOn] = useState(false);
-  const [showGallery, setShowGallery] = useState(false);
 
   const [permissionStatus, requestPermission] = useCameraPermissions();
   const cameraRef = useRef<CameraView>(null);
 
-  useEffect(() => {
-    if (permissionStatus?.status === 'granted') {
-      setHasPermission(true);
-    } else if (permissionStatus?.status === 'denied') {
-      setHasPermission(false);
-    }
-  }, [permissionStatus]);
+  const hasPermission =
+    manualPermission !== null
+      ? manualPermission
+      : permissionStatus?.status === 'granted'
+      ? true
+      : permissionStatus?.status === 'denied'
+      ? false
+      : null;
 
   const requestCameraPermission = async () => {
     if (Platform.OS === 'android') {
@@ -38,23 +49,21 @@ export default function QRScannerScreen() {
         PermissionsAndroid.PERMISSIONS.CAMERA,
         {
           title: 'Camera Permission',
-          message: 'FoodTech needs access to your camera to scan QR codes for order handoff.',
+          message: 'FoodTech needs camera access to scan customer QR pickup passes.',
           buttonNeutral: 'Ask Me Later',
           buttonNegative: 'Cancel',
           buttonPositive: 'OK',
         }
       );
-      setHasPermission(granted === PermissionsAndroid.RESULTS.GRANTED);
+      setManualPermission(granted === PermissionsAndroid.RESULTS.GRANTED);
     } else {
       const { status } = await requestPermission();
-      setHasPermission(status === 'granted');
+      setManualPermission(status === 'granted');
     }
   };
 
   const handleBarcodeScanned = async (result: BarcodeScanningResult) => {
-    if (!scanning || processing) return;
-
-    if (!result?.data) return;
+    if (!scanning || processing || !result?.data) return;
 
     const qrToken = result.data.trim();
     if (!qrToken || qrToken === lastScanned) return;
@@ -66,46 +75,39 @@ export default function QRScannerScreen() {
     try {
       if (orderId) {
         await vendorApi.handoffOrder(orderId, qrToken);
-        Alert.alert('Success!', 'Order handed off to customer.', [
-          { text: 'OK', onPress: () => router.back() },
+        queryClient.invalidateQueries({ queryKey: ['vendor-orders'] });
+        queryClient.invalidateQueries({ queryKey: ['vendor-order', orderId] });
+        Alert.alert('Handoff Complete', 'Order verified and marked completed.', [
+          { text: 'Done', onPress: () => router.back() },
         ]);
       } else {
-        Alert.alert('QR Scanned', `Token: ${qrToken}`, [
-          { text: 'OK', onPress: () => { setScanning(true); setProcessing(false); setLastScanned(null); } },
+        Alert.alert('QR Token Scanned', 'Open the matching ready order to verify handoff.', [
+          {
+            text: 'Scan Another',
+            onPress: () => {
+              setScanning(true);
+              setProcessing(false);
+              setLastScanned(null);
+            },
+          },
+          { text: 'Back to Queue', onPress: () => router.back() },
         ]);
       }
     } catch (error: any) {
-      const message = error.response?.data?.error?.Message || error.response?.data?.errorInfo?.Message || 'Invalid or expired QR code';
-      Alert.alert('Handoff Failed', message, [
-        { text: 'Try Again', onPress: () => { setScanning(true); setProcessing(false); setLastScanned(null); } },
+      const message =
+        error?.response?.data?.error?.Message ||
+        error?.response?.data?.errorInfo?.Message ||
+        'Invalid or expired QR pickup pass.';
+      Alert.alert('Verification Failed', message, [
+        {
+          text: 'Try Again',
+          onPress: () => {
+            setScanning(true);
+            setProcessing(false);
+            setLastScanned(null);
+          },
+        },
       ]);
-    }
-  };
-
-  const toggleTorch = () => {
-    setTorchOn(prev => !prev);
-  };
-
-  const pickFromGallery = async () => {
-    try {
-      const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ['images'],
-        allowsEditing: false,
-        aspect: [1, 1],
-        quality: 1,
-      });
-
-      if (!result.canceled && result.assets[0]) {
-        // Note: For gallery QR scanning, install expo-barcode-scanner
-        // For now, we'll show a message
-        Alert.alert(
-          'Gallery Scanning',
-          'Gallery QR scanning requires expo-barcode-scanner package. Please use the camera to scan the QR code directly.',
-          [{ text: 'OK' }]
-        );
-      }
-    } catch (error) {
-      Alert.alert('Error', 'Failed to pick image from gallery');
     }
   };
 
@@ -117,38 +119,43 @@ export default function QRScannerScreen() {
     }
   };
 
-  if (hasPermission === null) {
+  if (hasPermission === null || hasPermission === false) {
+    const denied = hasPermission === false;
     return (
-      <View style={styles.permissionContainer}>
-        <Ionicons name="camera-outline" size={64} color={colors.text.muted} />
-        <Text style={styles.permissionTitle}>Camera Permission Required</Text>
-        <Text style={styles.permissionText}>
-          FoodTech needs camera access to scan customer QR codes for order handoff.
-        </Text>
-        <TouchableOpacity style={styles.permissionBtn} onPress={requestCameraPermission} activeOpacity={0.8}>
-          <Text style={styles.permissionBtnText}>Grant Permission</Text>
-        </TouchableOpacity>
-      </View>
-    );
-  }
-
-  if (hasPermission === false) {
-    return (
-      <View style={styles.permissionContainer}>
-        <Ionicons name="camera-outline" size={64} color={colors.error.DEFAULT} />
-        <Text style={styles.permissionTitle}>Camera Access Denied</Text>
-        <Text style={styles.permissionText}>
-          Please enable camera permission in your device settings to scan QR codes.
-        </Text>
-        <TouchableOpacity style={styles.permissionBtn} onPress={openSettings} activeOpacity={0.8}>
-          <Text style={styles.permissionBtnText}>Open Settings</Text>
-        </TouchableOpacity>
-      </View>
+      <SafeAreaView style={styles.container} edges={['top']}>
+        <AppHeader title="QR Pickup Scanner" subtitle="Order Handoff" showBack={true} />
+        <View style={styles.permissionContainer}>
+          <View style={styles.permissionIcon}>
+            <Ionicons
+              name="camera-outline"
+              size={34}
+              color={denied ? colors.error.DEFAULT : colors.primary.DEFAULT}
+            />
+          </View>
+          <Text style={styles.permissionTitle}>
+            {denied ? 'Camera Access Denied' : 'Camera Permission Required'}
+          </Text>
+          <Text style={styles.permissionText}>
+            {denied
+              ? 'Enable camera access in system settings to verify customer pickup QR passes.'
+              : 'Allow camera access to scan customer QR pickup passes at the counter.'}
+          </Text>
+          <CTAButton onPress={denied ? openSettings : requestCameraPermission}>
+            {denied ? 'Open Settings' : 'Grant Camera Access'}
+          </CTAButton>
+        </View>
+      </SafeAreaView>
     );
   }
 
   return (
-    <View style={styles.container}>
+    <SafeAreaView style={styles.container} edges={['top']}>
+      <AppHeader
+        title="QR Pickup Scanner"
+        subtitle={orderId ? 'Verify Counter Handoff' : 'Quick Scan'}
+        showBack={true}
+      />
+
       <View style={styles.cameraContainer}>
         <CameraView
           ref={cameraRef}
@@ -156,72 +163,54 @@ export default function QRScannerScreen() {
           facing="back"
           flash={torchOn ? 'on' : 'off'}
           onBarcodeScanned={handleBarcodeScanned}
-          barcodeScannerSettings={{
-            barcodeTypes: ['qr'],
-          }}
+          barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
         />
 
         <View style={styles.overlay}>
-          <View style={styles.scanFrame}>
-            <View style={styles.corner} />
-            <View style={styles.corner} />
-            <View style={styles.corner} />
-            <View style={styles.corner} />
-          </View>
-          <Text style={styles.scanText}>Align QR code within frame</Text>
+          <View style={styles.scanFrame} />
+          <Text style={styles.scanText}>Align the employee’s pickup QR inside the frame</Text>
         </View>
       </View>
 
       <View style={styles.controls}>
         <TouchableOpacity
-          style={[
-            styles.controlBtn,
-            torchOn && styles.controlBtnActive,
-          ]}
-          onPress={toggleTorch}
-          activeOpacity={0.8}
+          style={[styles.controlBtn, torchOn && styles.controlBtnActive]}
+          onPress={() => setTorchOn((prev) => !prev)}
           disabled={processing}
         >
-          <Ionicons name={torchOn ? 'flash' : 'flash-off'} size={28} color={colors.primary.foreground} />
-          <Text style={styles.controlBtnText}>{torchOn ? 'Torch On' : 'Torch'}</Text>
+          <Ionicons
+            name={torchOn ? 'flash' : 'flash-off-outline'}
+            size={18}
+            color={torchOn ? colors.primary.foreground : colors.primary.DEFAULT}
+          />
+          <Text style={[styles.controlBtnText, torchOn && styles.controlBtnTextActive]}>
+            {torchOn ? 'Flash On' : 'Flash'}
+          </Text>
         </TouchableOpacity>
 
         <TouchableOpacity
           style={styles.controlBtn}
-          onPress={pickFromGallery}
-          activeOpacity={0.8}
+          onPress={() => {
+            setScanning(true);
+            setLastScanned(null);
+            setProcessing(false);
+          }}
           disabled={processing}
         >
-          <Ionicons name="image-outline" size={28} color={colors.primary.foreground} />
-          <Text style={styles.controlBtnText}>Gallery</Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={styles.controlBtn}
-          onPress={() => { setScanning(true); setLastScanned(null); }}
-          activeOpacity={0.8}
-          disabled={processing}
-        >
-          <Ionicons name="refresh" size={28} color={colors.primary.foreground} />
+          <Ionicons name="refresh" size={18} color={colors.primary.DEFAULT} />
           <Text style={styles.controlBtnText}>Rescan</Text>
         </TouchableOpacity>
       </View>
 
-      <View style={styles.hint}>
-        <Text style={styles.hintText}>
-          {orderId ? 'Scan customer\'s QR code to complete handoff' : 'Scan any QR code to test'}
-        </Text>
-      </View>
-
       {processing && (
         <View style={styles.processingOverlay}>
-          <View style={styles.processingContent}>
-            <Ionicons name="hourglass" size={32} color={colors.primary.DEFAULT} />
-            <Text style={styles.processingText}>Validating QR code...</Text>
+          <View style={styles.processingCard}>
+            <Ionicons name="hourglass-outline" size={28} color={colors.primary.DEFAULT} />
+            <Text style={styles.processingText}>Verifying pickup pass...</Text>
           </View>
         </View>
       )}
-    </View>
+    </SafeAreaView>
   );
 }
 
@@ -230,36 +219,59 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: colors.background.primary,
   },
+  permissionContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: spacing.xl,
+    gap: spacing.md,
+  },
+  permissionIcon: {
+    width: 72,
+    height: 72,
+    borderRadius: 36,
+    backgroundColor: colors.primaryLight,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  permissionTitle: {
+    fontFamily: typography.sansBold,
+    fontSize: 19,
+    color: colors.text.primary,
+    textAlign: 'center',
+  },
+  permissionText: {
+    fontFamily: typography.sans,
+    fontSize: 14,
+    color: colors.text.secondary,
+    textAlign: 'center',
+    lineHeight: 20,
+    maxWidth: 300,
+  },
   cameraContainer: {
     flex: 1,
-    position: 'relative',
     backgroundColor: colors.background.inverse,
+    position: 'relative',
   },
   overlay: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
     padding: spacing.xl,
+    backgroundColor: 'rgba(15, 23, 42, 0.35)',
   },
   scanFrame: {
     width: 240,
     height: 240,
-    borderWidth: 2,
-    borderColor: colors.primary.DEFAULT,
+    borderWidth: 3,
+    borderColor: colors.primary.light,
     borderRadius: radius.xl,
-    marginBottom: spacing.xl,
-    overflow: 'hidden',
-  },
-  corner: {
-    position: 'absolute',
-    width: 30,
-    height: 30,
-    borderWidth: 4,
-    borderColor: colors.primary.DEFAULT,
+    marginBottom: spacing.lg,
+    backgroundColor: 'transparent',
   },
   scanText: {
     fontFamily: typography.sansSemiBold,
-    fontSize: 16,
+    fontSize: 14,
     color: colors.text.inverse,
     textAlign: 'center',
   },
@@ -267,19 +279,21 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'center',
     gap: spacing.md,
-    padding: spacing.xl,
-    paddingTop: 0,
+    padding: spacing.md,
+    backgroundColor: colors.surface.DEFAULT,
+    borderTopWidth: 1,
+    borderTopColor: colors.border.subtle,
   },
   controlBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.sm,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md,
-    backgroundColor: colors.surface.DEFAULT,
+    gap: 8,
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+    backgroundColor: colors.primaryLight,
     borderRadius: radius.full,
     borderWidth: 1,
-    borderColor: colors.border.default,
+    borderColor: colors.primaryBorder,
   },
   controlBtnActive: {
     backgroundColor: colors.primary.DEFAULT,
@@ -290,69 +304,26 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: colors.primary.DEFAULT,
   },
-  hint: {
-    paddingHorizontal: spacing.xl,
-    paddingBottom: spacing.xl,
-  },
-  hintText: {
-    fontFamily: typography.sans,
-    fontSize: 14,
-    color: colors.text.muted,
-    textAlign: 'center',
+  controlBtnTextActive: {
+    color: colors.primary.foreground,
   },
   processingOverlay: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
+    ...StyleSheet.absoluteFill,
     backgroundColor: colors.surface.overlay,
     justifyContent: 'center',
     alignItems: 'center',
     zIndex: 100,
   },
-  processingContent: {
+  processingCard: {
     backgroundColor: colors.surface.DEFAULT,
     padding: spacing.xl,
     borderRadius: radius.xl,
     alignItems: 'center',
-    gap: spacing.lg,
+    gap: spacing.md,
   },
   processingText: {
     fontFamily: typography.sansSemiBold,
-    fontSize: 16,
+    fontSize: 15,
     color: colors.text.primary,
-  },
-  permissionContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: spacing.xl,
-    backgroundColor: colors.background.primary,
-    gap: spacing.lg,
-  },
-  permissionTitle: {
-    fontFamily: typography.sansBold,
-    fontSize: 22,
-    color: colors.text.primary,
-  },
-  permissionText: {
-    fontFamily: typography.sans,
-    fontSize: 16,
-    color: colors.text.muted,
-    textAlign: 'center',
-    lineHeight: 24,
-  },
-  permissionBtn: {
-    backgroundColor: colors.primary.DEFAULT,
-    paddingHorizontal: spacing.xl,
-    paddingVertical: spacing.md,
-    borderRadius: radius.lg,
-    marginTop: spacing.md,
-  },
-  permissionBtnText: {
-    fontFamily: typography.sansSemiBold,
-    fontSize: 16,
-    color: colors.primary.foreground,
   },
 });

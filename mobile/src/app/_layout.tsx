@@ -1,34 +1,30 @@
 import { Slot } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 import { Providers } from '@/providers';
 import { useAuthStore } from '@/store/authStore';
-import { useEffect, useState, useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { RootNavigator } from '@/navigation/RootNavigator';
 import { View, Text, ActivityIndicator, StyleSheet } from 'react-native';
+import { colors, typography } from '@/constants/colors';
 
 export default function RootLayout() {
   const { initialize, isInitialized } = useAuthStore();
-  const [initCalled, setInitCalled] = useState(false);
   const initCalledRef = useRef(false);
-
-  console.log('[RootLayout] Render:', { isInitialized, initCalled });
 
   useEffect(() => {
     if (!initCalledRef.current) {
-      console.log('[RootLayout] Calling initialize');
       initCalledRef.current = true;
-      setInitCalled(true);
-      // Defer initialize to next tick to avoid synchronous setState in effect
       setTimeout(() => initialize(), 0);
     }
   }, [initialize]);
 
-  // Show loading while initializing
   if (!isInitialized) {
     return (
       <Providers>
+        <StatusBar style="dark" />
         <View style={styles.loadingContainer}>
-          <ActivityIndicator size="large" color="#FF5722" />
-          <Text style={styles.loadingText}>Initializing app...</Text>
+          <ActivityIndicator size="large" color={colors.primary.DEFAULT} />
+          <Text style={styles.loadingText}>Loading FoodTech...</Text>
         </View>
       </Providers>
     );
@@ -36,6 +32,7 @@ export default function RootLayout() {
 
   return (
     <Providers>
+      <StatusBar style="dark" />
       <RootNavigator />
       <Slot />
     </Providers>
@@ -47,11 +44,12 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: '#F8FAFC',
-    gap: 16,
+    backgroundColor: colors.background.primary,
+    gap: 14,
   },
   loadingText: {
-    fontSize: 16,
-    color: '#6B7280',
+    fontFamily: typography.sansMedium,
+    fontSize: 15,
+    color: colors.text.secondary,
   },
 });

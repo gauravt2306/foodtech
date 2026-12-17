@@ -1,5 +1,3 @@
-'use client';
-
 import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Image } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -15,6 +13,7 @@ interface AppHeaderProps {
   showSearch?: boolean;
   onSearchPress?: () => void;
   showProfile?: boolean;
+  profileRoute?: string;
   profileImage?: string;
   isOnline?: boolean;
   style?: any;
@@ -26,9 +25,10 @@ export const AppHeader = ({
   showBack = false,
   onBack,
   rightElement,
-  showSearch = true,
+  showSearch = false,
   onSearchPress,
-  showProfile = true,
+  showProfile = false,
+  profileRoute = '/employee/(tabs)/profile',
   profileImage,
   isOnline = true,
   style,
@@ -43,49 +43,50 @@ export const AppHeader = ({
     }
   };
 
-  const handleSearch = () => {
-    if (onSearchPress) {
-      onSearchPress();
-    } else {
-      router.push('/search');
-    }
-  };
-
   const handleProfile = () => {
-    router.push('/employee/profile');
+    router.push(profileRoute as any);
   };
 
   return (
     <View style={[styles.container, style]}>
-      {/* Left: Back button or Brand */}
       <View style={styles.leftSection}>
         {showBack ? (
-          <TouchableOpacity
-            style={styles.backButton}
-            onPress={handleBack}
-            activeOpacity={0.7}
-            accessibilityLabel="Go back"
-          >
-            <Ionicons name="chevron-back" size={28} color={colors.text.primary} />
-          </TouchableOpacity>
+          <View style={styles.backTitleRow}>
+            <TouchableOpacity
+              style={styles.backButton}
+              onPress={handleBack}
+              activeOpacity={0.7}
+              accessibilityLabel="Go back"
+            >
+              <Ionicons name="chevron-back" size={22} color={colors.text.primary} />
+            </TouchableOpacity>
+            <View style={styles.titleBlock}>
+              {subtitle ? <Text style={styles.subtitleText} numberOfLines={1}>{subtitle}</Text> : null}
+              <Text style={styles.backTitleText} numberOfLines={1}>{title}</Text>
+            </View>
+          </View>
         ) : (
-          <View style={styles.brandContainer}>
-            <Text style={styles.subtitleText}>{subtitle}</Text>
-            <Text style={styles.titleText}>{title}</Text>
+          <View style={styles.brandRow}>
+            <View style={styles.brandMark}>
+              <Ionicons name="restaurant" size={18} color={colors.primary.foreground} />
+            </View>
+            <View style={styles.brandContainer}>
+              {subtitle ? <Text style={styles.subtitleText} numberOfLines={1}>{subtitle}</Text> : null}
+              <Text style={styles.titleText} numberOfLines={1}>{title}</Text>
+            </View>
           </View>
         )}
       </View>
 
-      {/* Right: Search + Profile */}
       <View style={styles.rightSection}>
-        {showSearch && (
+        {showSearch && onSearchPress && (
           <TouchableOpacity
             style={styles.actionButton}
-            onPress={handleSearch}
+            onPress={onSearchPress}
             activeOpacity={0.7}
             accessibilityLabel="Search"
           >
-            <Ionicons name="search" size={24} color={colors.text.secondary} />
+            <Ionicons name="search-outline" size={20} color={colors.text.primary} />
           </TouchableOpacity>
         )}
 
@@ -94,17 +95,17 @@ export const AppHeader = ({
             style={styles.profileButton}
             onPress={handleProfile}
             activeOpacity={0.7}
-            accessibilityLabel="Profile"
+            accessibilityLabel="Account"
           >
             <View style={styles.avatarWrapper}>
-              <Image
-                source={profileImage ? { uri: profileImage } : undefined}
-                style={styles.avatar}
-                resizeMode="cover"
-                // overflow property not valid for Image style
-              />
-              {!profileImage && (
-                <Text style={styles.avatarPlaceholder}>👤</Text>
+              {profileImage ? (
+                <Image
+                  source={{ uri: profileImage }}
+                  style={styles.avatar}
+                  resizeMode="cover"
+                />
+              ) : (
+                <Ionicons name="person-outline" size={18} color={colors.primary.DEFAULT} />
               )}
               {isOnline && <View style={styles.onlineIndicator} />}
             </View>
@@ -123,81 +124,105 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: spacing.md,
-    paddingTop: spacing.lg + 10, // Account for status bar
-    paddingBottom: spacing.md,
-    backgroundColor: colors.background.primary,
+    paddingVertical: 12,
+    backgroundColor: colors.surface.DEFAULT,
     borderBottomWidth: 1,
     borderBottomColor: colors.border.subtle,
-    height: 100, // Fixed height with status bar padding
+    minHeight: 60,
   },
   leftSection: {
     flex: 1,
+    minWidth: 0,
+  },
+  brandRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  brandMark: {
+    width: 34,
+    height: 34,
+    borderRadius: radius.md,
+    backgroundColor: colors.primary.DEFAULT,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  backTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  titleBlock: {
+    flex: 1,
+    minWidth: 0,
   },
   rightSection: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
+    marginLeft: spacing.sm,
   },
   backButton: {
-    width: 44,
-    height: 44,
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderRadius: radius.full,
-  },
-  brandContainer: {
-    gap: 2,
-  },
-  subtitleText: {
-    fontFamily: typography.sans,
-    fontWeight: '500' as const,
-    fontSize: typography.xs,
-    letterSpacing: typography.wideTracking,
-    textTransform: 'uppercase',
-    color: colors.text.muted,
-    lineHeight: 16,
-  },
-  titleText: {
-    fontFamily: typography.sans,
-    fontWeight: '600' as const,
-    fontSize: typography.xl,
-    color: colors.text.primary,
-    lineHeight: 28,
-  },
-  actionButton: {
-    width: 40,
-    height: 40,
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderRadius: radius.full,
-    backgroundColor: colors.background.tertiary,
-    borderWidth: 1,
-    borderColor: colors.border.subtle,
-  },
-  profileButton: {
-    padding: 2,
-  },
-  avatarWrapper: {
-    position: 'relative',
     width: 36,
     height: 36,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderRadius: radius.full,
+    backgroundColor: colors.background.secondary,
+  },
+  brandContainer: {
+    flex: 1,
+    minWidth: 0,
+  },
+  subtitleText: {
+    fontFamily: typography.sansMedium,
+    fontSize: 11,
+    letterSpacing: 0.6,
+    textTransform: 'uppercase',
+    color: colors.text.tertiary,
+  },
+  titleText: {
+    fontFamily: typography.sansBold,
+    fontSize: 19,
+    color: colors.text.primary,
+    lineHeight: 24,
+  },
+  backTitleText: {
+    fontFamily: typography.sansBold,
+    fontSize: 17,
+    color: colors.text.primary,
+  },
+  actionButton: {
+    width: 38,
+    height: 38,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderRadius: radius.full,
+    backgroundColor: colors.background.secondary,
+    borderWidth: 1,
+    borderColor: colors.border.default,
+  },
+  profileButton: {
+    width: 38,
+    height: 38,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  avatarWrapper: {
+    width: 38,
+    height: 38,
+    borderRadius: radius.full,
+    backgroundColor: colors.primaryLight,
+    borderWidth: 1,
+    borderColor: colors.primaryBorder,
+    justifyContent: 'center',
+    alignItems: 'center',
+    position: 'relative',
   },
   avatar: {
     width: 36,
     height: 36,
-    borderRadius: radius.full,
-    borderWidth: 1,
-    borderColor: colors.border.subtle,
-  },
-  avatarPlaceholder: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    fontSize: 16,
-    textAlign: 'center',
-    textAlignVertical: 'center',
+    borderRadius: 18,
   },
   onlineIndicator: {
     position: 'absolute',
@@ -205,11 +230,9 @@ const styles = StyleSheet.create({
     right: 0,
     width: 10,
     height: 10,
-    borderRadius: radius.full,
-    backgroundColor: colors.diet.veg,
+    borderRadius: 5,
+    backgroundColor: colors.success.DEFAULT,
     borderWidth: 2,
-    borderColor: colors.background.primary,
+    borderColor: colors.surface.DEFAULT,
   },
 });
-
-export default AppHeader;

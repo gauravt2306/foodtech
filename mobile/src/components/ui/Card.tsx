@@ -1,8 +1,6 @@
-'use client';
-
 import { View, ViewStyle, TouchableOpacity } from 'react-native';
 import { forwardRef, ForwardedRef } from 'react';
-import { colors, radius, spacing } from '@/constants/colors';
+import { colors, radius, shadows, spacing } from '@/constants/colors';
 
 interface CardProps {
   children: React.ReactNode;
@@ -14,19 +12,11 @@ interface CardProps {
   variant?: 'default' | 'elevated' | 'outlined';
 }
 
-const baseShadow = {
-  shadowColor: colors.shadow.color,
-  shadowOffset: colors.shadow.offset,
-  shadowOpacity: colors.shadow.opacity,
-  shadowRadius: colors.shadow.radius,
-  elevation: colors.shadow.elevation,
-};
-
 const elevationStyles: Record<number, ViewStyle> = {
-  0: { shadowOpacity: 0 },
-  1: { ...baseShadow, shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.05, shadowRadius: 2, elevation: 2 },
-  2: { ...baseShadow, elevation: 4 },
-  3: { ...baseShadow, shadowOffset: { width: 0, height: 8 }, shadowOpacity: 0.15, shadowRadius: 20, elevation: 8 },
+  0: {},
+  1: shadows.xs,
+  2: shadows.sm,
+  3: shadows.md,
 };
 
 export const Card = forwardRef<any, CardProps>(({
@@ -48,18 +38,19 @@ export const Card = forwardRef<any, CardProps>(({
 
   const variantStyles: Record<string, ViewStyle> = {
     default: {
-      backgroundColor: colors.background.primary,
+      backgroundColor: colors.surface.DEFAULT,
       borderWidth: 1,
       borderColor: colors.border.default,
     },
     elevated: {
-      backgroundColor: colors.background.primary,
-      borderWidth: 0,
+      backgroundColor: colors.surface.elevated,
+      borderWidth: 1,
+      borderColor: colors.border.subtle,
     },
     outlined: {
-      backgroundColor: 'transparent',
+      backgroundColor: colors.surface.DEFAULT,
       borderWidth: 1,
-      borderColor: colors.border.default,
+      borderColor: colors.border.strong,
     },
   };
 
@@ -71,15 +62,13 @@ export const Card = forwardRef<any, CardProps>(({
       {...props}
       onPress={onPress}
       style={[
-        {
-          borderRadius: radius['2xl'],
-        },
+        { borderRadius: radius.xl },
         variantStyles[variant],
         elevationStyles[elevation],
         paddingStyles[padding],
         style,
       ] as ViewStyle[]}
-      activeOpacity={0.9}
+      activeOpacity={0.88}
     >
       {children}
     </Component>

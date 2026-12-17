@@ -1,7 +1,6 @@
-'use client';
-
 import { TextInput, View, Text, ViewStyle, TextStyle } from 'react-native';
-import { forwardRef, useImperativeHandle, useRef } from 'react';
+import { forwardRef, useImperativeHandle, useRef, useState } from 'react';
+import { colors, radius, typography } from '@/constants/colors';
 
 interface InputProps extends React.ComponentPropsWithoutRef<typeof TextInput> {
   label?: string;
@@ -25,9 +24,12 @@ const Input = forwardRef<InputRef, InputProps>(({
   rightIcon,
   style,
   className,
+  onFocus,
+  onBlur,
   ...props
 }, ref) => {
   const inputRef = useRef<TextInput>(null);
+  const [isFocused, setIsFocused] = useState(false);
 
   useImperativeHandle(ref, () => ({
     focus: () => { (inputRef.current as any)?.focus(); },
@@ -35,66 +37,68 @@ const Input = forwardRef<InputRef, InputProps>(({
     clear: () => { (inputRef.current as any)?.clear(); },
   }), []);
 
-  const containerStyle: ViewStyle = {
-    gap: 6,
-  };
-
   const inputContainerStyle: ViewStyle = {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: error ? '#EF4444' : '#E5E7EB',
-    borderRadius: 12,
-    paddingHorizontal: 16,
-    gap: 12,
-  };
-
-  const focusedStyle: ViewStyle = {
-    borderColor: '#FF5722',
-    borderWidth: 2,
-    shadowColor: '#FF5722',
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.1,
-    shadowRadius: 8,
-    elevation: 2,
+    backgroundColor: colors.surface.DEFAULT,
+    borderWidth: isFocused ? 1.5 : 1,
+    borderColor: error
+      ? colors.error.DEFAULT
+      : isFocused
+      ? colors.primary.DEFAULT
+      : colors.border.strong,
+    borderRadius: radius.md,
+    paddingHorizontal: 14,
+    gap: 10,
+    minHeight: 48,
   };
 
   const inputStyle: TextStyle = {
     flex: 1,
-    fontSize: 16,
-    color: '#1E293B',
-    paddingVertical: 14,
+    fontFamily: typography.sans,
+    fontSize: 15,
+    color: colors.text.primary,
+    paddingVertical: 12,
   };
 
   const labelStyle: TextStyle = {
-    fontSize: 14,
-    fontWeight: '500',
-    color: '#1E293B',
+    fontFamily: typography.sansSemiBold,
+    fontSize: 13,
+    color: colors.text.primary,
   };
 
   const errorStyle: TextStyle = {
+    fontFamily: typography.sans,
     fontSize: 12,
-    color: '#EF4444',
+    color: colors.error.DEFAULT,
   };
 
   const helperStyle: TextStyle = {
+    fontFamily: typography.sans,
     fontSize: 12,
-    color: '#9CA3AF',
+    color: colors.text.tertiary,
   };
 
   return (
-    <View style={[{ ...containerStyle, ...style } as ViewStyle]}>
+    <View style={[{ gap: 6 }, style as ViewStyle]}>
       {label && <Text style={labelStyle}>{label}</Text>}
-      <View style={[inputContainerStyle, props.onFocus ? focusedStyle : {}] as ViewStyle[]}>
-        {leftIcon && <View style={{ marginRight: 4 }}>{leftIcon}</View>}
+      <View style={inputContainerStyle}>
+        {leftIcon && <View>{leftIcon}</View>}
         <TextInput
           ref={inputRef as any}
           style={inputStyle}
-          placeholderTextColor="#9CA3AF"
+          placeholderTextColor={colors.text.muted}
+          onFocus={(e) => {
+            setIsFocused(true);
+            onFocus?.(e);
+          }}
+          onBlur={(e) => {
+            setIsFocused(false);
+            onBlur?.(e);
+          }}
           {...props}
         />
-        {rightIcon && <View style={{ marginLeft: 4 }}>{rightIcon}</View>}
+        {rightIcon && <View>{rightIcon}</View>}
       </View>
       {error && <Text style={errorStyle}>{error}</Text>}
       {!error && helperText && <Text style={helperStyle}>{helperText}</Text>}

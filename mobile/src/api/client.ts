@@ -1,33 +1,32 @@
 import { api } from '@/services/api';
-import { AuthTokens, RefreshResponse, ApiError } from '../types/api';
-import { getTokens, setTokens, clearTokens } from './tokens';
+import { getTokens, clearTokens } from './tokens';
+
+interface NormalizedEnvelope<T> {
+  success: boolean;
+  data: T;
+  meta?: {
+    timestamp?: string;
+    path?: string;
+  };
+}
 
 class ApiClient {
-  // Use the shared api instance which has the .NET response normalizer and interceptors
-  // No additional interceptors needed - api.ts handles request/response interception
-
   // Typed API methods
-  // Note: The api instance already normalizes .NET ApiResponse format, so response.data contains { success, data, meta }
-  // We need to extract response.data.data for the actual payload
+  // Note: The api instance normalizes .NET ApiResponse format into { success, data, meta }
   async login(email: string, password: string) {
-    const response = await api.post<{ user: any; tokens: { accessToken: string; refreshToken: string } }>('/auth/login', { email, password });
-    // Response is normalized: { success: true, data: { user, tokens }, meta }
-    // Backend returns: { accessToken, refreshToken, user }
-    // AuthStore expects: { user, tokens: { accessToken, refreshToken } }
-    console.log('[apiClient.login] response.data:', JSON.stringify(response.data));
-    console.log('[apiClient.login] response.data.data:', JSON.stringify(response.data.data));
+    const response = await api.post<NormalizedEnvelope<{ user: any; accessToken: string; refreshToken: string }>>('/auth/login', { email, password });
     const { accessToken, refreshToken, user } = response.data.data;
     return { user, tokens: { accessToken, refreshToken } };
   }
 
-  async register(email: string, password: string, role: 'superadmin' | 'vendor' | 'employee', name: string) {
-    const response = await api.post<{ user: any; tokens: { accessToken: string; refreshToken: string } }>('/auth/register', { email, password, role, name });
+  async register(email: string, password: string, role: 'superadmin' | 'vendor' | 'employee', name: string, phone?: string) {
+    const response = await api.post<NormalizedEnvelope<{ user: any; accessToken: string; refreshToken: string }>>('/auth/register', { email, password, role, name, phone });
     const { accessToken, refreshToken, user } = response.data.data;
     return { user, tokens: { accessToken, refreshToken } };
   }
 
   async refreshToken(refreshToken: string) {
-    const response = await api.post<{ accessToken: string; refreshToken: string }>('/auth/refresh', { refreshToken });
+    const response = await api.post<NormalizedEnvelope<{ accessToken: string; refreshToken: string }>>('/auth/refresh', { refreshToken });
     return response.data.data;
   }
 
@@ -56,7 +55,7 @@ class ApiClient {
   }
 
   async updateVendorProfile(data: any) {
-    const response = await api.put<any>('/vendor/profile', data);
+    const response = await api.patch<any>('/vendor/profile', data);
     return response.data.data;
   }
 
@@ -71,7 +70,7 @@ class ApiClient {
   }
 
   async updateMenuItem(id: string, data: any) {
-    const response = await api.put<any>(`/vendor/menu/${id}`, data);
+    const response = await api.patch<any>(`/vendor/menu/${id}`, data);
     return response.data.data;
   }
 
@@ -109,7 +108,7 @@ class ApiClient {
   }
 
   async updateOrderStatus(id: string, status: string) {
-    const response = await api.put<any>(`/vendor/orders/${id}/status`, { status });
+    const response = await api.patch<any>(`/vendor/orders/${id}/status`, { status });
     return response.data.data;
   }
 
@@ -196,12 +195,12 @@ class ApiClient {
   }
 
   async approveVendor(vendorId: string) {
-    const response = await api.post<any>(`/superadmin/vendors/${vendorId}/approve`, { approve: true });
+    const response = await api.patch<any>(`/superadmin/vendors/${vendorId}/approve`, { approve: true });
     return response.data.data;
   }
 
   async rejectVendor(vendorId: string) {
-    const response = await api.post<any>(`/superadmin/vendors/${vendorId}/approve`, { approve: false });
+    const response = await api.patch<any>(`/superadmin/vendors/${vendorId}/approve`, { approve: false });
     return response.data.data;
   }
 
@@ -213,27 +212,27 @@ class ApiClient {
 
   // Generic HTTP methods for flexibility
   async get<T = any>(url: string, config?: any): Promise<T> {
-    const response = await api.get<T>(url, config);
+    const response = await api.get<NormalizedEnvelope<T>>(url, config);
     return response.data.data;
   }
 
   async post<T = any>(url: string, data?: any, config?: any): Promise<T> {
-    const response = await api.post<T>(url, data, config);
+    const response = await api.post<NormalizedEnvelope<T>>(url, data, config);
     return response.data.data;
   }
 
   async put<T = any>(url: string, data?: any, config?: any): Promise<T> {
-    const response = await api.put<T>(url, data, config);
+    const response = await api.put<NormalizedEnvelope<T>>(url, data, config);
     return response.data.data;
   }
 
   async patch<T = any>(url: string, data?: any, config?: any): Promise<T> {
-    const response = await api.patch<T>(url, data, config);
+    const response = await api.patch<NormalizedEnvelope<T>>(url, data, config);
     return response.data.data;
   }
 
   async delete<T = any>(url: string, config?: any): Promise<T> {
-    const response = await api.delete<T>(url, config);
+    const response = await api.delete<NormalizedEnvelope<T>>(url, config);
     return response.data.data;
   }
 }

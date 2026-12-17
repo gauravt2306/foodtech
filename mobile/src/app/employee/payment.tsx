@@ -1,16 +1,26 @@
-'use client';
-
 import React from 'react';
-import { View, Text, StyleSheet, ActivityIndicator, Alert, SafeAreaView } from 'react-native';
+import {
+  View,
+  Text,
+  StyleSheet,
+  Alert,
+  TouchableOpacity,
+  Linking,
+  ScrollView,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { employeeApi } from '@/services/employee';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Button } from '@/components/ui/Button';
-import { Card } from '@/components/ui/Card';
-import { formatCurrency } from '@/utils/formatters';
 import { Ionicons } from '@expo/vector-icons';
-import { colors, spacing, radius, typography } from '@/constants/colors';
+import { employeeApi } from '@/services/employee';
+import { Card } from '@/components/ui/Card';
+import { Input } from '@/components/ui/Input';
 import { CTAButton } from '@/components/ui/CTAButton';
+import { AppHeader } from '@/components/ui/AppHeader';
+import { formatCurrency } from '@/utils/formatters';
+import { colors, spacing, radius, typography } from '@/constants/colors';
+
+const VPA_SUFFIXES = ['@okicici', '@ybl', '@paytm', '@oksbi'];
 
 export default function PaymentScreen() {
   const router = useRouter();
@@ -21,128 +31,133 @@ export default function PaymentScreen() {
     orderNumber: string;
   }>();
 
-  const [processing, setProcessing] = React.useState(false);
-  const [showSuccess, setShowSuccess] = React.useState(false);
+  const [upiVpa, setUpiVpa] = React.useState('');
+  const [initiated, setInitiated] = React.useState(false);
+
+  const totalAmount = parseInt(amount || '0', 10);
 
   const paymentMutation = useMutation({
-    mutationFn: (upiId: string) => employeeApi.initiateUpiPayment(orderId!, upiId),
-    onSuccess: (response) => {
-      setProcessing(false);
-      setShowSuccess(true);
-      // Auto-navigate after 2 seconds
-      setTimeout(() => {
-        router.replace(`/employee/order-detail?id=${orderId}`);
-      }, 2000);
+    mutationFn: (vpa: string) => employeeApi.initiateUpiPayment(orderId!, vpa),
+    onSuccess: async (response) => {
+      setInitiated(true);
+      queryClient.invalidateQueries({ queryKey: ['orderDetail', orderId] });
+      queryClient.invalidateQueries({ queryKey: ['orders'] });
+
+      try {
+        const canOpen = await Linking.canOpenURL(response.upiDeepLink);
+        if (canOpen) {
+          await Linking.openURL(response.upiDeepLink);
+        }
+      } catch {
+        // On web/emulator without a UPI app installed, user proceeds to Order Detail
+      }
     },
     onError: (error: any) => {
-      setProcessing(false);
-      const message = error.response?.data?.error?.Message || error.response?.data?.errorInfo?.Message || 'Payment failed. Please try again.';
-      Alert.alert('Payment Failed', message);
+      const message =
+        error?.response?.data?.error?.Message ||
+        error?.response?.data?.errorInfo?.Message ||
+        error?.message ||
+        'Failed to initiate UPI payment.';
+      Alert.alert('Payment Error', message);
     },
   });
 
   const handlePay = () => {
-    if (processing) return;
-    setProcessing(true);
-    // Simulate UPI payment with a mock UPI ID
-    const mockUpiId = `user@upi`;
-    paymentMutation.mutate(mockUpiId);
+    const trimmed = upiVpa.trim();
+    if (!trimmed || !trimmed.includes('@')) {
+      Alert.alert('Invalid UPI ID', 'Please enter a valid UPI ID (e.g., alex@okicici).');
+      return;
+    }
+    if (!orderId) return;
+    paymentMutation.mutate(trimmed);
   };
 
-  const totalAmount = parseInt(amount || '0', 10);
-
-  if (showSuccess) {
-    return (
-      <SafeAreaView style={styles.successContainer}>
-        <View style={styles.successContent}>
-          <View style={styles.successIconWrapper}>
-            <Ionicons name="checkmark-circle" size={80} color={colors.success.DEFAULT} />
-          </View>
-          <Text style={styles.successTitle}>Payment Successful!</Text>
-          <Text style={styles.successSubtext}>Redirecting to order details...</Text>
-          <ActivityIndicator size="large" color={colors.primary.DEFAULT} style={styles.spinner} />
-        </View>
-      </SafeAreaView>
-    );
-  }
+  const appendSuffix = (suffix: string) => {
+    const localPart = upiVpa.split('@')[0].trim() || 'employee';
+    setUpiVpa(`${localPart}${suffix}`);
+  };
 
   return (
-    <SafeAreaView style={styles.container}>
-      <View style={styles.content}>
-        {/* Hero Section */}
-        <View style={styles.heroSection}>
-          <View style={styles.heroGradient} />
-          <View style={styles.heroContent}>
-            <View style={styles.headerIcon}>
-              <Ionicons name="card" size={48} color={colors.primary.DEFAULT} />
-            </View>
-            <Text style={styles.headerTitle}>UPI Payment</Text>
-            <Text style={styles.headerSubtitle}>Order #{orderNumber}</Text>
-          </View>
-        </View>
+    <SafeAreaView style={styles.container} edges={['top']}>
+      <AppHeader title="UPI Payment" subtitle={`Order ${orderNumber || ''}`} showBack={true} />
 
-        <Card style={styles.amountCard} padding="lg">
-          <Text style={styles.amountLabel}>Amount to Pay</Text>
+      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+        <Card padding="lg" elevation={2} style={styles.amountCard}>
+          <Text style={styles.amountLabel}>AMOUNT DUE</Text>
           <Text style={styles.amountValue}>{formatCurrency(totalAmount)}</Text>
-        </Card>
-
-        <Card style={styles.upiCard} padding="md">
-          <View style={styles.upiRow}>
-            <View style={styles.upiIcon}>
-              <Ionicons name="logo-google" size={28} color={colors.primary.DEFAULT} />
-            </View>
-            <View style={styles.upiInfo}>
-              <Text style={styles.upiName}>Google Pay</Text>
-              <Text style={styles.upiDesc}>Pay with your saved UPI ID</Text>
-            </View>
-          </View>
-          <View style={styles.upiRow}>
-            <View style={styles.upiIcon}>
-              <Ionicons name="phone-portrait" size={28} color={colors.primary.DEFAULT} />
-            </View>
-            <View style={styles.upiInfo}>
-              <Text style={styles.upiName}>PhonePe</Text>
-              <Text style={styles.upiDesc}>Pay with PhonePe UPI</Text>
-            </View>
-          </View>
-          <View style={styles.upiRow}>
-            <View style={styles.upiIcon}>
-              <Ionicons name="logo-paypal" size={28} color={colors.primary.DEFAULT} />
-            </View>
-            <View style={styles.upiInfo}>
-              <Text style={styles.upiName}>Paytm</Text>
-              <Text style={styles.upiDesc}>Pay with Paytm UPI</Text>
-            </View>
+          <View style={styles.secureRow}>
+            <Ionicons name="lock-closed-outline" size={14} color={colors.primary.DEFAULT} />
+            <Text style={styles.secureText}>256-bit Encrypted UPI Intent</Text>
           </View>
         </Card>
 
-        <View style={styles.infoBox}>
-          <Ionicons name="information-circle" size={20} color={colors.primary.DEFAULT} />
-          <Text style={styles.infoText}>
-            This is a demo payment. Tap "Pay Now" to simulate a successful UPI transaction.
-          </Text>
-        </View>
+        {initiated ? (
+          <Card padding="lg" elevation={1} style={styles.initiatedCard}>
+            <View style={styles.initiatedIcon}>
+              <Ionicons name="checkmark-circle" size={42} color={colors.success.DEFAULT} />
+            </View>
+            <Text style={styles.initiatedTitle}>Payment Request Sent</Text>
+            <Text style={styles.initiatedSub}>
+              Complete the approval in your UPI app, then track your order status and pickup QR pass.
+            </Text>
+            <CTAButton
+              size="lg"
+              fullWidth
+              onPress={() => router.replace(`/employee/order-detail?id=${orderId}`)}
+            >
+              View Order & Pickup Pass
+            </CTAButton>
+          </Card>
+        ) : (
+          <Card padding="lg" elevation={1} style={styles.formCard}>
+            <Text style={styles.sectionTitle}>Enter Your UPI ID</Text>
+            <Input
+              label="UPI VPA"
+              placeholder="name@okicici"
+              autoCapitalize="none"
+              autoCorrect={false}
+              value={upiVpa}
+              onChangeText={setUpiVpa}
+              leftIcon={<Ionicons name="at-outline" size={18} color={colors.text.tertiary} />}
+            />
 
-        <CTAButton
-          size="lg"
-          fullWidth
-          loading={processing}
-          onPress={handlePay}
-          disabled={processing}
-        >
-          {processing ? 'Processing...' : `Pay ${formatCurrency(totalAmount)}`}
-        </CTAButton>
+            <View style={styles.suffixRow}>
+              {VPA_SUFFIXES.map((suffix) => (
+                <TouchableOpacity
+                  key={suffix}
+                  style={styles.suffixChip}
+                  onPress={() => appendSuffix(suffix)}
+                >
+                  <Text style={styles.suffixText}>{suffix}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
 
-        <Button
-          variant="ghost"
-          size="md"
-          fullWidth
-          onPress={() => router.replace(`/employee/order-detail?id=${orderId}`)}
-          style={styles.cancelBtn}
-        >
-          Cancel & View Order
-        </Button>
-      </View>
+            <View style={styles.appsNote}>
+              <Ionicons name="information-circle-outline" size={16} color={colors.text.tertiary} />
+              <Text style={styles.appsNoteText}>
+                Supports Google Pay, PhonePe, Paytm, BHIM, and corporate UPI handles.
+              </Text>
+            </View>
+
+            <CTAButton
+              size="lg"
+              fullWidth
+              loading={paymentMutation.isPending}
+              onPress={handlePay}
+            >
+              Pay {formatCurrency(totalAmount)} via UPI
+            </CTAButton>
+
+            <TouchableOpacity
+              style={styles.laterBtn}
+              onPress={() => router.replace(`/employee/order-detail?id=${orderId}`)}
+            >
+              <Text style={styles.laterBtnText}>View Order Status Instead</Text>
+            </TouchableOpacity>
+          </Card>
+        )}
+      </ScrollView>
     </SafeAreaView>
   );
 }
@@ -152,187 +167,112 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: colors.background.primary,
   },
-  content: {
-    flex: 1,
-    padding: spacing.lg,
-    paddingBottom: 140,
-    justifyContent: 'space-between',
-  },
-  heroSection: {
-    position: 'relative',
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.md,
-    paddingBottom: spacing.xl,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border.default,
-  },
-  heroGradient: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: colors.surface.DEFAULT,
-    borderRadius: radius['2xl'],
-    marginHorizontal: spacing.lg,
-    marginTop: spacing.md,
-    marginBottom: spacing.xl,
-  },
-  heroContent: {
-    position: 'relative',
-    zIndex: 1,
-    alignItems: 'center',
+  scrollContent: {
+    padding: spacing.md,
     gap: spacing.md,
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.md,
-    paddingBottom: spacing.xl,
-  },
-  headerIcon: {
-    width: 80,
-    height: 80,
-    borderRadius: radius.xl,
-    backgroundColor: colors.primaryLight,
-    borderWidth: 1,
-    borderColor: colors.primaryLight,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  headerTitle: {
-    fontFamily: typography.sansBold,
-    fontSize: 28,
-    color: colors.text.primary,
-  },
-  headerSubtitle: {
-    fontFamily: typography.sans,
-    fontSize: 14,
-    color: colors.text.tertiary,
   },
   amountCard: {
-    marginTop: spacing.md,
-    backgroundColor: colors.surface.DEFAULT,
-    borderWidth: 1,
-    borderColor: colors.primaryLight,
-    borderRadius: radius['2xl'],
-    padding: spacing.lg,
-    shadowColor: colors.shadow.color,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: colors.shadow.opacity,
-    shadowRadius: colors.shadow.radius,
-    elevation: colors.shadow.elevation,
+    alignItems: 'center',
+    gap: 6,
   },
   amountLabel: {
-    fontFamily: typography.sansMedium,
-    fontSize: 12,
+    fontFamily: typography.sansSemiBold,
+    fontSize: 11,
+    letterSpacing: 0.8,
     color: colors.text.tertiary,
-    textAlign: 'center',
-    textTransform: 'uppercase',
-    letterSpacing: 1,
-    marginBottom: spacing.sm,
   },
   amountValue: {
     fontFamily: typography.sansBold,
-    fontSize: 40,
-    color: colors.primary.DEFAULT,
-    textAlign: 'center',
+    fontSize: 32,
+    color: colors.text.primary,
+    fontVariant: ['tabular-nums'],
   },
-  upiCard: {
-    marginTop: spacing.md,
-    backgroundColor: colors.surface.DEFAULT,
+  secureRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: colors.primaryLight,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: radius.full,
+    marginTop: 4,
+  },
+  secureText: {
+    fontFamily: typography.sansMedium,
+    fontSize: 12,
+    color: colors.primary.DEFAULT,
+  },
+  formCard: {
+    gap: spacing.md,
+  },
+  sectionTitle: {
+    fontFamily: typography.sansBold,
+    fontSize: 16,
+    color: colors.text.primary,
+  },
+  suffixRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  suffixChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: radius.full,
+    backgroundColor: colors.background.secondary,
     borderWidth: 1,
     borderColor: colors.border.default,
-    borderRadius: radius['2xl'],
-    padding: spacing.md,
-    shadowColor: colors.shadow.color,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: colors.shadow.opacity,
-    shadowRadius: colors.shadow.radius,
-    elevation: colors.shadow.elevation,
   },
-  upiRow: {
+  suffixText: {
+    fontFamily: typography.sansMedium,
+    fontSize: 12,
+    color: colors.text.secondary,
+  },
+  appsNote: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.md,
-    paddingVertical: spacing.sm,
+    gap: 8,
+    backgroundColor: colors.background.secondary,
+    padding: 10,
+    borderRadius: radius.md,
   },
-  upiIcon: {
-    width: 48,
-    height: 48,
-    borderRadius: radius.xl,
-    backgroundColor: colors.primaryLight,
-    borderWidth: 1,
-    borderColor: colors.primaryLight,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  upiInfo: {
+  appsNoteText: {
     flex: 1,
-    gap: spacing.xs,
-  },
-  upiName: {
-    fontFamily: typography.sansSemiBold,
-    fontSize: 15,
-    color: colors.text.primary,
-  },
-  upiDesc: {
     fontFamily: typography.sans,
     fontSize: 12,
-    color: colors.text.tertiary,
+    color: colors.text.secondary,
   },
-  infoBox: {
-    marginTop: spacing.lg,
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: spacing.md,
-    padding: spacing.md,
-    backgroundColor: colors.primaryLight,
-    borderRadius: radius.xl,
-    borderWidth: 1,
-    borderColor: colors.primaryLight,
+  laterBtn: {
+    alignItems: 'center',
+    paddingVertical: 8,
   },
-  infoText: {
-    fontFamily: typography.sans,
+  laterBtnText: {
+    fontFamily: typography.sansSemiBold,
     fontSize: 13,
-    color: colors.text.primary,
-    flex: 1,
-    lineHeight: 20,
+    color: colors.text.secondary,
   },
-  cancelBtn: {
-    marginTop: spacing.md,
-  },
-  successContainer: {
-    flex: 1,
-    backgroundColor: colors.background.primary,
-    justifyContent: 'center',
+  initiatedCard: {
     alignItems: 'center',
-    padding: spacing['3xl'],
+    gap: spacing.md,
   },
-  successContent: {
-    alignItems: 'center',
-    gap: spacing.lg,
-  },
-  successIconWrapper: {
-    width: 100,
-    height: 100,
-    borderRadius: radius.full,
-    backgroundColor: colors.successLight,
-    borderWidth: 1,
-    borderColor: colors.success.DEFAULT,
+  initiatedIcon: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    backgroundColor: colors.success.bg,
     justifyContent: 'center',
     alignItems: 'center',
   },
-  successTitle: {
+  initiatedTitle: {
     fontFamily: typography.sansBold,
-    fontSize: 28,
+    fontSize: 19,
     color: colors.text.primary,
-    textAlign: 'center',
   },
-  successSubtext: {
+  initiatedSub: {
     fontFamily: typography.sans,
-    fontSize: 15,
-    color: colors.text.tertiary,
+    fontSize: 14,
+    color: colors.text.secondary,
     textAlign: 'center',
-  },
-  spinner: {
-    marginTop: spacing.md,
+    lineHeight: 20,
   },
 });
